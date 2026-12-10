@@ -1068,6 +1068,26 @@ function widget:Initialize()
 	WG.advplayerlist_api.GetPosition = function()
 		return apiAbsPosition
 	end
+	local visiblePlayerRows = {}
+	-- Screen coordinates follow the current sorting and collapsed groups.
+	WG.advplayerlist_api.GetVisiblePlayerRows = function()
+		local count = 0
+		for i, playerID in ipairs(drawList) do
+			local entry = player[playerID]
+			if entry and entry.team ~= nil and not entry.spec and not entry.ai then
+				count = count + 1
+				local row = visiblePlayerRows[count] or {}
+				local reduction = playerID >= specOffset and deadPlayerHeightReduction or 0
+				row.playerID, row.teamID = playerID, entry.team
+				row.y = widgetPosY + (widgetHeight - drawListOffset[i]
+					+ (8 - reduction / 2) * playerScale) * widgetScale
+				row.height = (playerOffset - reduction) * playerScale * widgetScale
+				visiblePlayerRows[count] = row
+			end
+		end
+		for i = #visiblePlayerRows, count + 1, -1 do visiblePlayerRows[i] = nil end
+		return visiblePlayerRows
+	end
 	WG.advplayerlist_api.GetAbsoluteResbars = function()
 		return absoluteResbarValues
 	end
