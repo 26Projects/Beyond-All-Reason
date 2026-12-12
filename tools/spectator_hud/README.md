@@ -1,5 +1,32 @@
 # Spectator HUD development
 
+## Scouter Standalone
+
+The source for the standalone widget is
+[`standalone/gui_scouter_spectator.lua`](standalone/gui_scouter_spectator.lua).
+Node.js packages it as a single Lua file with no package dependencies. From the
+repository root, build it into an existing folder:
+
+```sh
+node tools/spectator_hud/build_standalone.cjs "<BAR data>/LuaUI/widgets/gui_scouter_spectator.lua"
+```
+
+Add `--check` before the output path to verify that a copy matches the source.
+Run `/luaui reload` in BAR after installing the widget and enable
+**Scouter_Spectator** in the Widget Selector.
+
+- Use **Scouter → Adjust UI → Windows** to hide or restore individual windows.
+  The main Scouter header stays accessible when collapsed.
+- **Export Layouts** writes or replaces `LuaUI/Config/scouter-layouts.json` in
+  the BAR data folder. It includes saved resolution layouts and custom defaults,
+  including the current arrangement.
+- To transfer profiles, copy the JSON file into the same folder on the target
+  installation and click **Import Layouts** in **Adjust UI**. Imported entries
+  replace matching resolution entries. Other profiles are kept, and a profile
+  for the current resolution is applied immediately.
+
+## Earlier Spectator HUD prototype
+
 The `specatator-hud` branch develops Scouter and Cow Farmer toward a replacement
 for Spectator HUD. They remain separate widgets while features are added and
 tested in matches. The existing Spectator HUD is unchanged.
