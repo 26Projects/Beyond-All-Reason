@@ -9,7 +9,8 @@ function widget:GetInfo()
 		license = "GNU GPL, v2 or later", layer = 0, enabled = false,
 		replaces = Spring.GetSpectatingState() and Spring.GetConfigInt(S.enabledKey, 1) == 1 and {
 			"Spectator HUD", "AdvPlayersList", "AdvPlayersList Game Info", "AdvPlayersList Unit Totals", "AdvPlayersList Music Player New",
-			"Player-TV", "Clearmapmarks button", "Info", "Build menu", "Grid menu", "Order menu", "Scouter", "Ecostats", "Chat", "Top Bar", "Converter Usage", "Rejoin progress", "Vote interface" } or {} }
+			"Player-TV", "Clearmapmarks button", "Info", "Build menu", "Grid menu", "Order menu", "Scouter", "Ecostats", "Chat", "Top Bar", "Converter Usage", "Rejoin progress", "Vote interface",
+			Spring.IsReplay() and "Replay buttons" or nil } or {} }
 end
 
 S.drawEpoch = 0
@@ -17696,6 +17697,168 @@ end
 	end
 end
 
+S.factories.replay = function(widget)
+	local window = { x = 0.50, y = 0.75, opacity = 0.7 }
+	widget.disabled = not Spring.IsReplay()
+	local speeds = { 0.5, 1, 2, 3, 4, 6, 8, 10, 15, 20 }
+	local labels, commands = {}, {}
+	for index, speed in ipairs(speeds) do
+		labels[index], commands[index] = speed .. "×", "setspeed " .. speed
+	end
+
+	local function label(key, fallback)
+		return BAR.I18N("ui.scouter." .. key, { default = fallback })
+	end
+
+	local function layout()
+		local width, height = Spring.GetViewGeometry()
+		local scale = math.min(Spring.GetConfigFloat("ui_scale", 1), width / 340, height / 166)
+		local content = (window.hidden and 0 or 92) + (window.adjusting and 44 or 0)
+		local w, h = 340 * scale, (24 + content) * scale
+		local left = math.max(0, math.min(width - w, window.x * width))
+		local top = math.max(h, math.min(height, window.y * height))
+		local dx, dy = S.minimapOffset(left, top - h, left + w, top, width, height)
+		if not dx then return false end
+		window.left, window.top, window.scale = left + dx, top + dy, scale
+		window.right, window.bottom = window.left + w, window.top - h
+		window.header = window.top - 24 * scale
+		window.body = window.header - (window.adjusting and 44 * scale or 0)
+		return true
+	end
+
+	local function speedPosition(index)
+		local scale = window.scale
+		return window.left + (8 + ((index - 1) % 5) * 65) * scale,
+			window.body - (29 + math.floor((index - 1) / 5) * 27) * scale
+	end
+
+	function widget:IsAbove(x, y)
+		return layout() and x >= window.left and x <= window.right and y >= window.bottom and y <= window.top
+	end
+
+	function widget:DrawScreen()
+		if not layout() then return end
+		S.recordWindow(self, window.left, window.bottom, window.right, window.top)
+		local scale = window.scale
+		local draw = WG.FlowUI.Draw
+		local font = WG.fonts.getFont("fonts/exo2/Exo2-Bold.ttf")
+		local wantedSpeed, _, paused = Spring.GetGameSpeed()
+		local size = (S.manualFontSizes.replay or 12) * scale
+		local function printText(value, x, y, maxWidth, fontSize, center)
+			font:Print(value, x, y, math.min(fontSize, maxWidth / math.max(1, font:GetTextWidth(value))), center and "oc" or "o")
+		end
+
+		if window.bottom < window.header then
+			S.drawPanelBackground(window.left, window.bottom, window.right, window.header, window.opacity)
+		end
+		S.drawPanelBackground(window.left, window.header, window.right, window.top, window.opacity, true)
+		draw.Button(window.right - 134 * scale, window.header + 2 * scale, window.right - 86 * scale, window.top - 2 * scale)
+		draw.Button(window.right - 76 * scale, window.header + 2 * scale, window.right - 2 * scale, window.top - 2 * scale)
+		if window.adjusting then
+			S.drawFontSlider("replay", window.left, window.header - 12 * scale, scale, 12)
+			local x, y = window.left + 100 * scale, window.header - 32 * scale
+			gl.Color(0.4, 0.42, 0.44, 1)
+			gl.Rect(x, y - scale, x + 102 * scale, y + scale)
+			x = x + 102 * scale * window.opacity
+			gl.Color(0.8, 0.82, 0.84, 1)
+			gl.Rect(x - 2 * scale, y - 5 * scale, x + 2 * scale, y + 5 * scale)
+		end
+		if not window.hidden then
+			for index = 1, #speeds do
+				local x, y = speedPosition(index)
+				draw.Button(x, y, x + 59 * scale, y + 23 * scale)
+			end
+			draw.Button(window.left + 8 * scale, window.body - 85 * scale, window.right - 8 * scale, window.body - 61 * scale)
+		end
+
+		gl.Color(1, 1, 1, 1)
+		font:Begin()
+		font:SetOutlineColor(0, 0, 0, 1)
+		font:SetTextColor(1, 1, 1, 1)
+		printText(label("replay_controls", "Replay Controls"), window.left + 8 * scale, window.top - 16 * scale, 190 * scale, 12 * scale)
+		printText(window.hidden and label("show", "Show") or label("hide", "Hide"), window.right - 110 * scale,
+			window.top - 16 * scale, 44 * scale, 10 * scale, true)
+		printText(label("adjust_ui", "Adjust UI"), window.right - 39 * scale, window.top - 16 * scale, 68 * scale, 10 * scale, true)
+		if window.adjusting then
+			printText(label("opacity", "Opacity"), window.left + 8 * scale, window.header - 35 * scale, 86 * scale, 10 * scale)
+		end
+		if not window.hidden then
+			for index, speed in ipairs(speeds) do
+				local x, y = speedPosition(index)
+				if speed == wantedSpeed then font:SetTextColor(0.5, 1, 0.5, 1)
+				else font:SetTextColor(1, 1, 1, 1) end
+				printText(labels[index], x + 29.5 * scale, y + 7 * scale, 53 * scale, size, true)
+			end
+			font:SetTextColor(1, 1, 1, 1)
+			local playback = Spring.GetGameFrame() <= 1 and label("replay_skip", "Skip")
+				or (paused and label("replay_resume", "Resume") or label("replay_pause", "Pause"))
+			printText(playback, window.left + 170 * scale, window.body - 78 * scale, 306 * scale, size, true)
+		end
+		font:End()
+	end
+
+	local function setOpacity(x)
+		window.opacity = math.max(0, math.min(1, ((x - window.left) / window.scale - 100) / 102))
+	end
+
+	function widget:MousePress(x, y, button)
+		if button ~= 1 or not self:IsAbove(x, y) then return false end
+		local scale = window.scale
+		if y >= window.header then
+			if x >= window.right - 76 * scale then
+				window.adjusting = not window.adjusting
+			elseif x >= window.right - 134 * scale and x <= window.right - 86 * scale then
+				window.hidden, window.adjusting = not window.hidden, false
+			else
+				window.dragX, window.dragY = x - window.left, y - window.top
+			end
+		elseif window.adjusting and y >= window.body then
+			local localX, localY = (x - window.left) / scale, (window.header - y) / scale
+			if localX >= 96 and localX <= 206 and math.abs(localY - 32) <= 8 then
+				window.fadeDragging = true
+				setOpacity(x)
+			end
+		elseif not window.hidden then
+			for index, command in ipairs(commands) do
+				local left, bottom = speedPosition(index)
+				if x >= left and x <= left + 59 * scale and y >= bottom and y <= bottom + 23 * scale then
+					Spring.SendCommands(command)
+					return true
+				end
+			end
+			if x >= window.left + 8 * scale and x <= window.right - 8 * scale
+				and y >= window.body - 85 * scale and y <= window.body - 61 * scale then
+				local _, _, paused = Spring.GetGameSpeed()
+				Spring.SendCommands(Spring.GetGameFrame() <= 1 and "skip 1" or (paused and "pause 0" or "pause 1"))
+			end
+		end
+		return true
+	end
+
+	function widget:MouseMove(x, y)
+		if window.fadeDragging then
+			setOpacity(x)
+		elseif window.dragX then
+			local width, height = Spring.GetViewGeometry()
+			window.x, window.y = S.snapWindow(self, x - window.dragX, y - window.dragY, width, height)
+		end
+	end
+
+	function widget:MouseRelease()
+		window.dragX, window.dragY, window.fadeDragging = nil, nil, nil
+	end
+
+	function widget:GetConfigData()
+		return { x = window.x, y = window.y, hidden = window.hidden, opacity = window.opacity }
+	end
+
+	function widget:SetConfigData(data)
+		window.x, window.y = tonumber(data.x) or 0.50, tonumber(data.y) or 0.75
+		window.hidden = data.hidden == true
+		window.opacity = math.max(0, math.min(1, tonumber(data.opacity) or 0.7))
+	end
+end
+
 S.factories.vote = function(widget)
 -- Localized functions for performance
 local mathFloor = math.floor
@@ -18552,7 +18715,10 @@ S.nativeWidgets = {
 	camera_player_tv = "Player-TV", gui_clearmapmarks = "Clearmapmarks button", gui_info = "Info",
 	gui_buildmenu = "Build menu", gui_gridmenu = "Grid menu", gui_ordermenu = "Order menu", gui_scouter = "Scouter",
 }
-S.componentOrder = { "core", "events", "vote", "teamArmy", "clock", "totals", "music", "rejoin", "camera", "clear", "info", "chat", "indicators", "player" }
+S.componentOrder = { "core", "events", "vote", "teamArmy", "clock", "totals", "music", "rejoin", "camera", "clear", "info", "chat", "indicators", "player", "replay" }
+if Spring.IsReplay() then
+	S.nativeWidgets.gui_replaybuttons = "Replay buttons"
+end
 S.headerComponents = { clock = true, totals = true, camera = true, indicators = true, clear = true }
 S.componentAPIs = { vote = "scouterVote", teamArmy = "scouterTeamArmy", core = "spectatorHUD", clock = "displayinfo", totals = "unittotals", music = "music", rejoin = "rejoin", camera = "playertv", clear = "clearmapmarks", info = "info", chat = "chat", indicators = "scouterIndicators", player = "scouterPlayer" }
 S.preferences = { vertical = false, x = 0, y = 0.3 }
@@ -19004,6 +19170,7 @@ function S.defaultLayout(width, height)
 end
 
 function S.defaultPanelConfig(preset, key, width, height, uiScale)
+	if key == "replay" then return { x = 0.50, y = 0.75, hidden = false, opacity = 0.7 } end
 	local rect = preset[key]
 	if not rect then return end
 	local w, h = rect.width / preset.width * width / uiScale, rect.height / preset.height * height / uiScale
@@ -19035,6 +19202,7 @@ S.layoutFields = {
 	info = { "x", "y", "width", "height" },
 	music = { "x", "y", "width", "height" },
 	vote = { "x", "y" },
+	replay = { "x", "y" },
 }
 
 function S.layoutCopy(value)
@@ -19091,6 +19259,7 @@ S.layoutCollapseFields = {
 	player = "hidden",
 	info = "hidden",
 	chat = "hideBody",
+	replay = "hidden",
 }
 
 S.layoutDisplayOptions = {
@@ -19112,6 +19281,7 @@ S.layoutOpacityFields = {
 	teamArmy = "opacity",
 	player = "opacity",
 	info = "opacity",
+	replay = "opacity",
 }
 
 function S.captureResolutionLayout()
@@ -19284,6 +19454,7 @@ function S.cleanLayoutSnapshot(source)
 		local key = entry[1]
 		if type(source.hiddenWindows) == "table" and source.hiddenWindows[key] == true then result.hiddenWindows[key] = true end
 	end
+	if type(source.hiddenWindows) == "table" and source.hiddenWindows.replay == true then result.hiddenWindows.replay = true end
 	for key, fields in pairs(S.layoutFields) do
 		local input = source[key]
 		if type(input) == "table" then
@@ -19719,8 +19890,11 @@ S.windowControls = {
 	{ "clear", "clear_markers", "Clear Map Markers" }, { "rejoin", "catchup", "Catch-up Progress" },
 	{ "vote", "vote_window", "Votes and Team Resign" },
 }
-S.drawOrder = { "core", "music", "clear", "info", "chat", "player", "teamArmy", "rejoin", "events", "vote" }
-S.mouseOrder = { "vote", "events", "teamArmy", "player", "chat", "indicators", "info", "camera", "clear", "music", "core" }
+S.drawOrder = { "core", "music", "clear", "info", "chat", "player", "teamArmy", "rejoin", "events", "vote", "replay" }
+S.mouseOrder = { "replay", "vote", "events", "teamArmy", "player", "chat", "indicators", "info", "camera", "clear", "music", "core" }
+if Spring.IsReplay() then
+	S.windowControls[#S.windowControls + 1] = { "replay", "replay_controls", "Replay Controls" }
+end
 S.wheelOrder = { "events", "teamArmy", "player", "chat", "core" }
 function S.visibleChild(key)
 	local child = S.children[key]

@@ -25,6 +25,59 @@ Run `/luaui reload` in BAR after installing the widget and enable
   replace matching resolution entries. Other profiles are kept, and a profile
   for the current resolution is applied immediately.
 
+### Performance TODOs
+
+- [x] Record a late-game baseline. After advancing a replay at 4× until the
+  machine was struggling, BAR's original UI ran at 35–47 FPS and Scouter ran
+  at 19–21 FPS. This measures the UI swap under load. The replay timestamp
+  and playback speed during the comparison were not recorded.
+
+#### 1. Measure each window — Codex
+
+- [ ] Add a profiling switch that defaults to off.
+- [ ] Show draw time and mouse hit-test time by window in one summary.
+- [ ] Check that a single capture covers every visible window. Use separate
+  samples only when the report leaves the cost unclear.
+
+#### 2. Check the windows in a short replay — Codex
+
+- [ ] **Main Scouter roster** — Switch layouts, scroll, and toggle a column.
+- [ ] **Team Armies** — Switch comparison teams and toggle labels.
+- [ ] **Player Details** — Switch players, scroll the unit icons, and click one.
+- [ ] **Unit Details** — Hover two different units and check that the card updates.
+- [ ] **Chat** — Scroll history and toggle timestamps.
+- [ ] **Scouter Events** — Check that a new event appears and history scrolls.
+- [ ] **Music** — Check that playback information updates.
+- [ ] **Replay Controls** — Change speed, pause, and resume.
+- [ ] **Team Resign / Votes and Catch-up** — Check when those windows are visible.
+- [ ] **Shared window behavior** — On a changed panel, drag or resize it where
+  supported, change its font size, and check that it clears the minimap.
+
+#### 3. Improve the slowest window — Codex
+
+- [ ] Use the profiler report to pick one window.
+- [ ] **Roster**, if it leads — Reuse rows when their displayed values stay the same.
+- [ ] **Team Armies**, if it leads — Reuse label measurements and draw text together.
+- [ ] **Player Details**, if it leads — Reuse the visible unit icons and count badges.
+- [ ] Repeat the changed window's short check. Compare draw time and allocations
+  before and after with the full graphics enabled.
+
+#### 4. Repeat the late-game comparison — When you have time
+
+- [ ] Use a replay you're already running. At the slowdown, note the replay
+  time and speed, then leave the camera still.
+- [ ] With Scouter **on**, watch FPS for 10–15 seconds and capture the panel summary.
+- [ ] Switch Scouter **off** and write down the FPS range over 10–15 seconds.
+- [ ] Switch Scouter **on** again and write down the FPS range over 10–15 seconds.
+- [ ] Save the three ranges and the profiler screenshot. One replay is enough
+  for this pass.
+
+#### 5. Follow up where it still feels slow — Codex
+
+- [ ] If dragging or resizing causes a spike, measure it and try an outline preview.
+- [ ] If Scouter is still much slower during normal viewing, use the report to
+  pick the next window. Consider an optional Performance mode if the gap persists.
+
 ## Earlier Spectator HUD prototype
 
 The `specatator-hud` branch develops Scouter and Cow Farmer toward a replacement
