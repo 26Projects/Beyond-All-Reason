@@ -3385,7 +3385,7 @@ function DrawName(name, nameIsAlias, team, posY, dark, playerID, accountID, desy
 	if nameIsAlias then
 		nameText = "." .. nameText
 	elseif pDraw.history and #pDraw.history > 1 then
-		nameText = "*" .. nameText
+		nameText = " " .. nameText .. "*"
 	else
 		nameText = " " .. nameText
 	end
@@ -3494,7 +3494,7 @@ function DrawSmallName(name, nameIsAlias, team, posY, dark, playerID, accountID,
 	if nameIsAlias then
 		nameText = "." .. name
 	elseif pSmall.history and #pSmall.history > 1 then
-		nameText = "*" .. name
+		nameText = " " .. name .. "*"
 	elseif not accountID then -- these are spectators that joined late and would have a duplicate accountID (we)
 		nameText = "    " .. name
 	else
