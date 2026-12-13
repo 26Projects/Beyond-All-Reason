@@ -1,10 +1,52 @@
+S.factories.chat = function(widget)
+local ChatEmoji
+local state = {}
+local font, backend, legacyHistory
+local inputArea = {}
+local inputLayout = { area = inputArea }
+local host = { PlacePopup = S.minimapPopupOffset }
+
 state.scouterWindow = {
 	x = 0.3, y = 0.85, width = 440, height = 180, fontSize = 10, bold = true, opacity = 0.8,
 	offset = 0, followLatest = true, rows = {}, console = false, showTimestamps = true, nameMode = "Full",
-	nativePress = widget.MousePress, nativeMove = widget.MouseMove, nativeRelease = widget.MouseRelease,
-	nativeGetConfig = widget.GetConfigData, nativeSetConfig = widget.SetConfigData,
-	nativeKeyPress = widget.KeyPress,
 }
+
+function host.OpenInput()
+	if S.hiddenWindows.chat then return false end
+	local window = state.scouterWindow
+	window.hidden = false
+	local draft = window.pendingDraft
+	window.pendingDraft = nil
+	return true, draft
+end
+
+local function connectBackend()
+	local chat = WG.chat and WG.chat.ExternalWindow
+	if chat == backend then return end
+	backend = chat
+	if backend then
+		ChatEmoji = ChatEmoji or require("luaui/Include/chat_emoji")
+		backend.SetHost(host)
+		if legacyHistory and backend.ImportHistory then
+			backend.ImportHistory(legacyHistory)
+			legacyHistory = nil
+		end
+		state.uiDirty = true
+	end
+end
+
+widget.Initialize = connectBackend
+function widget:Update()
+	connectBackend()
+	if backend and S.hiddenWindows.chat and backend.GetInputState() then
+		state.scouterWindow.pendingDraft = backend.SuspendInput()
+	end
+end
+
+function widget:Shutdown()
+	if backend and WG.chat and WG.chat.ExternalWindow == backend then backend.SetHost(nil) end
+	backend = nil
+end
 
 local chatShell = S.windowShell
 local chatHeader = { title = "Chat", titleDrop = 17 }
@@ -28,7 +70,7 @@ function state.scouterName(item)
 	if mode == "Color" then
 		return ChatEmoji.GetLeadingColorPrefix(item.playerFormerTeamSquare or name) .. "■"
 	elseif mode == "Short" then
-		name = ChatEmoji.GetLeadingColorPrefix(name) .. utf8.sub(stripColorCodes(name), 1, 10)
+		name = ChatEmoji.GetLeadingColorPrefix(name) .. utf8.sub((name:gsub("\255...", "")), 1, 10)
 	end
 	if item.playerNameTag then name = name .. " " .. item.playerNameTag end
 	if item.channelTag then name = name .. " " .. item.channelTag end
@@ -36,6 +78,7 @@ function state.scouterName(item)
 end
 
 function state.scouterLayout(hitTestOnly)
+	if not backend then return false end
 	local window = state.scouterWindow
 	local width, height = Spring.GetViewGeometry()
 	window.scale = math.min(Spring.GetConfigFloat("ui_scale", 1), width / 460, height / 210)
@@ -43,7 +86,7 @@ function state.scouterLayout(hitTestOnly)
 	window.heightPixels = math.min(height, math.max(100 * window.scale, window.height * window.scale))
 	local size = S.manualFontSizes.chat or S.scaledFontSize(window.widthPixels / window.scale, window.heightPixels / window.scale, 440, 180, 10)
 	if window.fontSize ~= size then
-		window.fontSize, state.uiDirty, __spectator_chat_updateTextInputDlist = size, true, true
+		window.fontSize, state.uiDirty, state.inputDirty = size, true, true
 	end
 	window.toolbarScale = S.toolbarScale(window.scale, size, 10, window.widthPixels, 320)
 	window.headerHeight = 24 * window.toolbarScale
@@ -52,7 +95,7 @@ function state.scouterLayout(hitTestOnly)
 	if not chatShell.place(window, width, height, window.widthPixels, window.heightPixels, visibleHeight, avoidanceHeight) then return false end
 	window.bottom = window.top - window.heightPixels
 	if window.lastLeft ~= window.left or window.lastTop ~= window.top or window.lastWidth ~= window.widthPixels or window.lastHeight ~= window.heightPixels then
-		__spectator_chat_updateTextInputDlist = true
+		state.inputDirty = true
 		if window.lastWidth ~= window.widthPixels then state.uiDirty = true end
 		window.lastLeft, window.lastTop, window.lastWidth, window.lastHeight = window.left, window.top, window.widthPixels, window.heightPixels
 	end
@@ -64,18 +107,24 @@ function state.scouterLayout(hitTestOnly)
 	if hitTestOnly then return true end
 	local face = window.bold and "fonts/exo2/Exo2-Bold.ttf" or "fonts/Exo2-Regular.otf"
 	local selectedFont = WG.fonts.getFont(face, 1, 0.2, 2)
-	if font ~= selectedFont then font = selectedFont; state.uiDirty = true; __spectator_chat_updateTextInputDlist = true end
-	local inputHeight = math.floor(math.floor(window.fontSize * window.scale) * 2.3)
-	window.inputReserve = showTextInput and inputHeight + 8 * window.scale or 0
-	activationArea[1], activationArea[2] = window.left + 4 * window.scale, window.bottom + 4 * window.scale + inputHeight + __spectator_chat_elementMargin
-	activationArea[3], activationArea[4] = window.right - 4 * window.scale, window.top
+	if font ~= selectedFont then font = selectedFont; state.uiDirty = true; state.inputDirty = true end
+	local showInput, _, _, margin = backend.GetInputState()
+	local inputSize = math.floor(window.fontSize * window.scale)
+	local inputHeight = math.floor(inputSize * 2.3)
+	window.inputReserve = showInput and inputHeight + 8 * window.scale or 0
+	inputArea[1], inputArea[2] = window.left + 4 * window.scale, window.bottom + 4 * window.scale + inputHeight + margin
+	inputArea[3], inputArea[4] = window.right - 4 * window.scale, window.top
+	inputLayout.size, inputLayout.opacity, inputLayout.font = inputSize, window.opacity, font
+	backend.UpdateInput(inputLayout, state.inputDirty or window.inputMinimapRevision ~= S.minimap.revision)
+	window.inputMinimapRevision = S.minimap.revision
+	state.inputDirty = false
 
 	window.textInset = window.showTimestamps
 		and math.max(53, font:GetTextWidth("00:00") * (window.fontSize - 1) + 14) or 8
 	window.lineHeight = window.fontSize + 4
 	window.visibleRows = math.max(1, math.floor((window.heightPixels - window.headerHeight - 6 * window.scale - window.inputReserve) / (window.lineHeight * window.scale)))
-	local source = window.console and consoleLines or chatLines
-	if state.uiDirty or window.source ~= source or window.count ~= #source or window.lastScale ~= window.scale then
+	local source, dirty = backend.GetHistory(window.console)
+	if dirty or state.uiDirty or window.source ~= source or window.count ~= #source or window.lastScale ~= window.scale then
 		local messages = {}
 		for _, item in ipairs(source) do
 			if not item.ignore then
@@ -217,7 +266,7 @@ function state.scouterPaintRows(window, usedFont, scale)
 end
 
 function widget:DrawScreen()
-	if Spring.IsGUIHidden() or __spectator_chat_chobbyInterface then return end
+	if not backend or Spring.IsGUIHidden() or select(3, backend.GetInputState()) then return end
 	if not state.scouterLayout() then return end
 	local window = state.scouterWindow
 	S.recordWindow(self, window.left, window.visibleBottom, window.right, window.top, window.visibleBottom)
@@ -244,10 +293,7 @@ function widget:DrawScreen()
 	gl.Color(0.7, 0.72, 0.75, 0.85)
 	S.drawCornerGrips(window.left, window.bottom, window.right, scale)
 	gl.Color(1, 1, 1, 1)
-	historyMode = false
-	showHistoryWhenChatInput, showHistoryWhenCtrlShift = false, false
-	state.uiDirty = false
-	drawTextInput()
+	backend.DrawInput()
 	end
 	state.uiDirty = false
 	if window.adjusting then state.scouterDrawAdjust() end
@@ -255,13 +301,15 @@ function widget:DrawScreen()
 end
 
 function widget:MousePress(x, y, button)
+	if not backend then return false end
+	local showTextInput, mapDrawActive = backend.GetInputState()
 	local window = state.scouterWindow
 	local overWindow = self:IsAbove(x, y)
-	if (overWindow or showTextInput or state.mapDrawActive) and not state.scouterLayout() then return false end
+	if (overWindow or showTextInput or mapDrawActive) and not state.scouterLayout() then return false end
 	local wasHidden = window.hidden
 	if button == 1 and overWindow and y >= window.header and chatShell.pressHeader(window, x, y, 2, true) then
 		window.fadeDragging = nil
-		if not wasHidden and window.hidden and showTextInput then window.pendingDraft = inputText; cancelChatInput() end
+		if not wasHidden and window.hidden and showTextInput then window.pendingDraft = backend.SuspendInput() end
 		return true
 	end
 	if button == 1 and window.adjusting and overWindow and y >= window.controlsBottom and y <= window.controlsTop then
@@ -277,7 +325,7 @@ function widget:MousePress(x, y, button)
 				state.uiDirty = true; state.scouterLayout()
 			end
 		elseif chatShell.pressOpacity(window, x, y) then
-			__spectator_chat_updateTextInputDlist = true
+			state.inputDirty = true
 		end
 		return true
 	end
@@ -286,8 +334,8 @@ function widget:MousePress(x, y, button)
 		return true
 	end
 	-- Native input buttons, emoji picker and map-label interactions retain priority.
-	if showTextInput or state.mapDrawActive then
-		if window.nativePress(self, x, y, button) then return true end
+	if showTextInput or mapDrawActive then
+		if backend.MousePress(x, y, button) then return true end
 	end
 	if not overWindow then return false end
 	if button ~= 1 then return true end
@@ -312,7 +360,7 @@ function widget:MouseMove(x, y, ...)
 	local window = state.scouterWindow
 	if window.fadeDragging then
 		chatShell.move(window, self, x, y)
-		__spectator_chat_updateTextInputDlist = true
+		state.inputDirty = true
 	elseif window.resize then
 		chatShell.move(window, self, x, y, 320, 100, 440, 180, 10)
 		state.scouterLayout()
@@ -321,14 +369,14 @@ function widget:MouseMove(x, y, ...)
 	elseif window.scroller and window.scroller:isDragging() then
 		local offset = window.scroller:drag(y, true)
 		if offset then window.offset = offset; window.followLatest = offset >= #window.rows - window.visibleRows end
-	else return window.nativeMove(self, x, y, ...) end
+	elseif backend then return backend.MouseMove(x, y, ...) end
 end
 
 function widget:MouseRelease(...)
 	local window = state.scouterWindow
 	chatShell.release(window)
 	if window.scroller then window.scroller:drag(0, false) end
-	return window.nativeRelease(self, ...)
+	if backend then return backend.MouseRelease(...) end
 end
 
 function widget:MouseWheel(up)
@@ -342,19 +390,8 @@ function widget:MouseWheel(up)
 	return true
 end
 
-function widget:KeyPress(key, ...)
-	local window = state.scouterWindow
-	if key == 13 or key == 271 then window.hidden = false end
-	local handled = window.nativeKeyPress(self, key, ...)
-	if (key == 13 or key == 271) and showTextInput and window.pendingDraft then
-		local draft = window.pendingDraft; window.pendingDraft = nil
-		state.insertInputTextAtCursor(draft)
-	end
-	return handled
-end
-
 function widget:GetConfigData()
-	local config = state.scouterWindow.nativeGetConfig(self)
+	local config = legacyHistory or {}
 	config.scouterWindow = { x = state.scouterWindow.x, y = state.scouterWindow.y,
 		width = state.scouterWindow.width, height = state.scouterWindow.height,
 		transparency = 1 - state.scouterWindow.opacity, showTimestamps = state.scouterWindow.showTimestamps, hideBody = state.scouterWindow.hidden,
@@ -363,7 +400,12 @@ function widget:GetConfigData()
 end
 
 function widget:SetConfigData(config)
-	state.scouterWindow.nativeSetConfig(self, config)
+	if not backend and (config.orgLines or config.orgLinesPacked or config.inputHistory) then
+		legacyHistory = {
+			orgLines = config.orgLines, orgLinesPacked = config.orgLinesPacked, gameID = config.gameID,
+			playernames = config.playernames, inputHistory = config.inputHistory,
+		}
+	end
 	if type(config.scouterWindow) == "table" then
 		state.scouterWindow.bold = config.scouterWindow.bold ~= false
 		state.scouterWindow.x = tonumber(config.scouterWindow.x) or 0.3

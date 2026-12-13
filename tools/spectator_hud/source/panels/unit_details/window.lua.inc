@@ -1,40 +1,33 @@
+S.factories.info = function(widget)
 local unitWindow = { hidden = false, fontSize = 11, bold = true, opacity = Spring.GetConfigFloat("ui_opacity", 0.7) }
-local windowAPI = unitWindowAPI or {}
+local windowAPI, cardStyle = {}, {}
+local backend, displaySettings
 local shell = S.windowShell
 local header = { titleDrop = 17, buttonDrop = 16 }
 local fade = { left = 66, width = 80, drop = 14 }
-local nativeInfo = { initialize = widget.Initialize, press = widget.MousePress,
-	release = widget.MouseRelease, get = widget.GetConfigData, set = widget.SetConfigData, shutdown = widget.Shutdown, resize = widget.ViewResize }
-
-windowAPI.applySize = function()
-	local screenWidth, screenHeight = Spring.GetViewGeometry()
-	unitWindow.scale = math.min(Spring.GetConfigFloat("ui_scale", 1), screenWidth / 300, screenHeight / 140)
-	unitWindow.fontSize = S.manualFontSizes.info or S.scaledFontSize(unitWindow.width, unitWindow.height, 320, 160, 11)
-	unitWindow.minimumWidth = 260
-	unitWindow.minimumHeight = math.max(80, math.ceil(unitWindow.fontSize * 4.62 + 16))
-	local w = (unitWindow.width or width * vsx / unitWindow.scale) * unitWindow.scale
-	local h = (unitWindow.height or height * vsy / unitWindow.scale) * unitWindow.scale
-	w = math.min(screenWidth, math.max(unitWindow.minimumWidth * unitWindow.scale, w))
-	unitWindow.toolbarScale = S.toolbarScale(unitWindow.scale, unitWindow.fontSize, 11, w, 260)
-	width = w / vsx
-	height = math.min(screenHeight - 24 * unitWindow.toolbarScale, math.max(unitWindow.minimumHeight * unitWindow.scale, h)) / vsy
-end
-
-windowAPI.fontSize = function() return unitWindow.fontSize * unitWindow.scale end
-windowAPI.applyFonts = function()
-	local face = unitWindow.bold and "fonts/exo2/Exo2-Bold.ttf" or "fonts/Exo2-Regular.otf"
-	font, loadedFontSize = WG.fonts.getFont(face)
-	font2 = font
-end
-
-local function refreshUnitCard(self)
-	nativeInfo.resize(self)
+local function connectBackend()
+	local info = WG.info and WG.info.ExternalCard
+	if info == backend then return end
+	backend = info
+	if backend then
+		backend.SetAttached(true)
+		if displaySettings then backend.SetDisplaySettings(displaySettings) end
+	end
 end
 
 local function layoutUnitWindow()
 	local screenWidth, screenHeight = Spring.GetViewGeometry()
-	windowAPI.applySize()
-	local w, h = width * vsx, height * vsy
+	if not backend then return end
+	unitWindow.scale = math.min(Spring.GetConfigFloat("ui_scale", 1), screenWidth / 300, screenHeight / 140)
+	unitWindow.fontSize = S.manualFontSizes.info or S.scaledFontSize(unitWindow.width, unitWindow.height, 320, 160, 11)
+	unitWindow.minimumWidth = 260
+	unitWindow.minimumHeight = math.max(80, math.ceil(unitWindow.fontSize * 4.62 + 16))
+	local w = math.min(screenWidth, math.max(unitWindow.minimumWidth * unitWindow.scale,
+		unitWindow.width and unitWindow.width * unitWindow.scale or math.floor(0.2125 * 1.78 * screenHeight * unitWindow.scale)))
+	unitWindow.toolbarScale = S.toolbarScale(unitWindow.scale, unitWindow.fontSize, 11, w, 260)
+	local h = math.min(screenHeight - 24 * unitWindow.toolbarScale, math.max(unitWindow.minimumHeight * unitWindow.scale,
+		unitWindow.height and unitWindow.height * unitWindow.scale or math.floor(0.14 * screenHeight * unitWindow.scale)))
+	cardStyle.width, cardStyle.height = w, h
 	local x, y = unitWindow.x, unitWindow.y
 	if not x then
 		local player = WG.scouterPlayer and WG.scouterPlayer.GetPosition()
@@ -58,21 +51,12 @@ local function layoutUnitWindow()
 end
 
 function widget:Initialize()
-	nativeInfo.initialize(self)
+	connectBackend()
 	unitWindow.ready = true
 	WG.scouterUnitWindow = { GetPosition = layoutUnitWindow }
 end
 
-function widget:UpdateSpectatorDock()
-	if not layoutUnitWindow() then return end
-	local x, y = unitWindow.left, unitWindow.controlsTop - height * vsy
-	local changed = backgroundRect[1] ~= x or backgroundRect[2] ~= y
-		or backgroundRect[3] ~= x + width * vsx or backgroundRect[4] ~= y + height * vsy
-	if changed then
-		backgroundRect = { x, y, x + width * vsx, y + height * vsy }
-		__spectator_info_doUpdate, __spectator_info_updateTex = true, true
-	end
-end
+widget.Update = connectBackend
 
 local function overUnitAdjust(x, y)
 	return unitWindow.adjusting and x >= unitWindow.left and x <= unitWindow.right
@@ -109,8 +93,9 @@ end
 
 function header.drawTitle(labelFont, x, y, scale)
 	local title = BAR.I18N("ui.scouter.unit_details", { default = "Unit details" })
-	if displayMode == "selection" and SelectedUnitsCount > 0 then
-		title = BAR.I18N("ui.info.selectedunits", { default = "Selected units" }) .. " (" .. SelectedUnitsCount .. ")"
+	local selectedCount = backend.GetSelectionCount()
+	if selectedCount > 0 then
+		title = BAR.I18N("ui.info.selectedunits", { default = "Selected units" }) .. " (" .. selectedCount .. ")"
 	end
 	local titleWidth = (unitWindow.right - unitWindow.left) / scale - 140
 	local size = math.min(S.headerTextSize(scale, 12), titleWidth / math.max(1, labelFont:GetTextWidth(title)))
@@ -120,14 +105,19 @@ end
 function widget:DrawScreen()
 	if not layoutUnitWindow() then return end
 	S.recordWindow(self, unitWindow.left, unitWindow.bottom, unitWindow.right, unitWindow.top)
-	if unitWindow.hidden or not self:DrawUnitContent() then windowAPI.drawFrame(true) end
+	local face = unitWindow.bold and "fonts/exo2/Exo2-Bold.ttf" or "fonts/Exo2-Regular.otf"
+	cardStyle.font, cardStyle.loadedFontSize = WG.fonts.getFont(face)
+	cardStyle.fontSize = unitWindow.fontSize * unitWindow.scale
+	cardStyle.left, cardStyle.bottom = unitWindow.left, unitWindow.header - cardStyle.height
+	cardStyle.drawFrame = windowAPI.drawFrame
+	if unitWindow.hidden or not backend.Draw(cardStyle) then windowAPI.drawFrame(true) end
 	local scale, draw = unitWindow.toolbarScale, WG.FlowUI.Draw
 	shell.drawButton(unitWindow, draw, false)
 	if not unitWindow.hidden then
 		gl.Color(0.75, 0.77, 0.8, 1)
 		S.drawCornerGrips(unitWindow.left, unitWindow.bottom, unitWindow.right, scale)
 	end
-	local labelFont = font
+	local labelFont = cardStyle.font
 	local function label(value, x, y, size, options)
 		gl.Color(1, 1, 1, 1); labelFont:Begin(); labelFont:SetTextColor(1, 1, 1, 1); labelFont:SetOutlineColor(0, 0, 0, 1)
 		labelFont:Print(value, x, y, size * scale, options or "o"); labelFont:End(); labelFont:SetTextColor(1, 1, 1, 1)
@@ -161,9 +151,9 @@ function widget:MousePress(x, y, button)
 	if overUnitAdjust(x, y) then
 		if button == 1 then
 			if x >= unitWindow.left + 162 * unitWindow.adjustScale and x <= unitWindow.left + 242 * unitWindow.adjustScale then
-				unitWindow.bold = not unitWindow.bold; refreshUnitCard(self)
-			elseif shell.pressOpacity(unitWindow, x, y, nil, unitWindow.adjustScale) then
-				refreshUnitCard(self)
+				unitWindow.bold = not unitWindow.bold
+			else
+				shell.pressOpacity(unitWindow, x, y, nil, unitWindow.adjustScale)
 			end
 		end
 		unitWindow.headerPressed = true
@@ -176,16 +166,15 @@ function widget:MousePress(x, y, button)
 	end
 	if button == 1 and not unitWindow.hidden and S.cornerDirection(x, y, unitWindow.left, unitWindow.bottom, unitWindow.right, unitWindow.scale) then
 		unitWindow.headerPressed = true
-		shell.beginResize(unitWindow, x, y, height * vsy / unitWindow.scale)
+		shell.beginResize(unitWindow, x, y, cardStyle.height / unitWindow.scale)
 		return true
 	end
-	return nativeInfo.press(self, x, y, button)
+	return backend.MousePress(x, y, button)
 end
 
 function widget:MouseMove(x, y)
 	if unitWindow.fadeDragging or unitWindow.resize then
 		shell.move(unitWindow, self, x, y, unitWindow.minimumWidth, unitWindow.minimumHeight, 320, 160)
-		refreshUnitCard(self)
 	elseif unitWindow.dragX then
 		shell.move(unitWindow, self, x, y)
 		layoutUnitWindow()
@@ -198,18 +187,23 @@ function widget:MouseRelease(x, y, button)
 		unitWindow.headerPressed = nil
 		return true
 	end
-	return nativeInfo.release(self, x, y, button)
+	if backend then return backend.MouseRelease(x, y, button) end
 end
 
 function widget:GetConfigData()
-	local config = nativeInfo.get(self)
+	local config = backend and backend.GetDisplaySettings() or displaySettings or {}
 	config.scouterWindow = { x = unitWindow.x, y = unitWindow.y, hidden = unitWindow.hidden,
 		width = unitWindow.width, height = unitWindow.height, bold = unitWindow.bold, opacity = unitWindow.opacity }
 	return config
 end
 
 function widget:SetConfigData(config)
-	nativeInfo.set(self, config)
+	displaySettings = {
+		showBuilderBuildlist = config.showBuilderBuildlist,
+		displayMapPosition = config.displayMapPosition,
+		alwaysShow = config.alwaysShow,
+	}
+	if backend then backend.SetDisplaySettings(displaySettings) end
 	local saved = config.scouterWindow
 	if type(saved) == "table" then
 		if type(saved.x) == "number" and type(saved.y) == "number" then unitWindow.x, unitWindow.y = saved.x, saved.y end
@@ -224,7 +218,8 @@ end
 
 function widget:Shutdown()
 	WG.scouterUnitWindow = nil
-	return nativeInfo.shutdown(self)
+	if backend and WG.info and WG.info.ExternalCard == backend then backend.SetAttached(false) end
+	backend = nil
 end
 
 return widget

@@ -1,4 +1,4 @@
-local path = "tools/spectator_hud/standalone/gui_scouter_spectator.lua"
+local path = "luaui/Widgets/gui_chat.lua"
 
 describe("Scouter chat input", function()
 	it("draws input, autocomplete and clickable emoji without registering blur", function()
@@ -19,12 +19,12 @@ describe("Scouter chat input", function()
 		}
 		local env = setmetatable({
 			state = {
-				scouterWindow = { opacity = 0.7, fontSize = 12, scale = 1 },
+				externalInput = { opacity = 0.7, size = 12, area = { 100, 300, 600, 500 }, font = font },
+				externalHost = { PlacePopup = function() return 0, 0 end },
 				emojiPickerOpen = true, autocompleteDisplayPrefix = "al", autocompleteInfoText = "Player suggestion",
 				getInputTextWidth = function(value, size) return #value * size / 2 end,
 			},
-			WG = { guishader = { InsertRect = blur, RemoveRect = blur, InsertDlist = blur, RemoveDlist = blur } },
-			S = { minimapPopupOffset = function() return 0, 0 end },
+			WG = { guishader = { InsertRect = blur, RemoveRect = noop, InsertDlist = blur, RemoveDlist = noop } },
 			ChatEmoji = {
 				GetTexcoordInset = function() return 0 end,
 				GetImagePath = function(alias) return alias .. ".png" end,
@@ -47,10 +47,10 @@ describe("Scouter chat input", function()
 			i18nStrings = { everyone = "Everyone" },
 			emojiAutocompleteAliases = { "wave" },
 			autocompleteText = "pha", autocompleteWords = { "alpha", "alpine" },
-			allowMultiAutocompleteMax = 5,
-			__spectator_chat_inputTextPosition = 2,
-			__spectator_chat_elementPadding = 4, __spectator_chat_elementMargin = 5,
-			__spectator_chat_elementCorner = 4, __spectator_chat_RectRound = noop, __spectator_chat_UiElement = noop,
+			allowMultiAutocompleteMax = 5, mathMax = math.max,
+			inputTextPosition = 2,
+			elementPadding = 4, elementMargin = 5,
+			elementCorner = 4, RectRound = noop, UiElement = noop,
 		}, { __index = _G })
 		local code = picker .. "\n" .. input
 		local chunk = loadstring and setfenv(assert(loadstring(code)), env) or assert(load(code, path, "t", env))

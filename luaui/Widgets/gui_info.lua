@@ -43,6 +43,7 @@ local ui_scale = tonumber(Spring.GetConfigFloat("ui_scale", 1) or 1)
 
 ---@type ScreenRect
 local backgroundRect = { 0, 0, 0, 0 }
+local externalCard = {}
 local currentTooltip = ""
 local lastUpdateClock = 0
 local infoShows = false
@@ -775,6 +776,7 @@ local function checkGeothermalFeatures()
 end
 
 local function checkGuishader(force)
+	if externalCard.attached then return end
 	tracy.ZoneBeginN("W:Info:CheckGuishader")
 	dlistGuishader = WG.FlowUI.guishaderCheckDlist(dlistGuishader, "info", function()
 		RectRound(backgroundRect[1], backgroundRect[2], backgroundRect[3], backgroundRect[4], elementCorner, 0, 1, 0, 0)
@@ -882,6 +884,29 @@ function widget:Initialize()
 	end))
 
 	WG.info = {}
+	WG.info.ExternalCard = {
+		SetAttached = function(attached)
+			externalCard.attached, externalCard.style = attached, nil
+			if attached and dlistGuishader then
+				if WG.guishader then WG.FlowUI.guishaderDeleteDlist("info") end
+				dlistGuishader = nil
+			end
+			widget:ViewResize()
+		end,
+		Draw = function(style)
+			return widget:DrawScreen(style)
+		end,
+		GetDisplaySettings = function() return widget:GetConfigData() end,
+		SetDisplaySettings = function(data)
+			widget:SetConfigData(data)
+			doUpdate = true
+		end,
+		GetSelectionCount = function()
+			return displayMode == "selection" and SelectedUnitsCount or 0
+		end,
+		MousePress = function(x, y, button) return widget:MousePress(x, y, button, true) end,
+		MouseRelease = function(x, y, button) return widget:MouseRelease(x, y, button, true) end,
+	}
 	WG.info.getShowBuilderBuildlist = function()
 		return showBuilderBuildlist
 	end
@@ -971,6 +996,7 @@ function widget:Initialize()
 end
 
 function widget:Shutdown()
+	WG.info = nil
 	Spring.SetDrawSelectionInfo(true) --disables springs default display of selected units count
 	Spring.SendCommands("tooltip 1")
 	if infoBgTex then
@@ -1269,7 +1295,7 @@ local function drawSelection()
 
 	-- draw selection totals
 	--local stats = getSelectionTotals(selectionCells)
-	local fontSize = (height * vsy * 0.115) * (0.95 - ((1 - ui_scale) * 0.5))
+	local fontSize = externalCard.style and externalCard.style.fontSize or (height * vsy * 0.115) * (0.95 - ((1 - ui_scale) * 0.5))
 	local heightVar = 0
 	local heightStep = (fontSize * 1.36)
 	font2:Begin(true)
@@ -1720,7 +1746,7 @@ end
 
 local function drawUnitInfo()
 	tracy.ZoneBeginN("W:Info:DrawUnitInfo")
-	local fontSize = (height * vsy * 0.123) * (0.94 - ((1 - math.max(1.05, ui_scale)) * 0.4))
+	local fontSize = externalCard.style and externalCard.style.fontSize or (height * vsy * 0.123) * (0.94 - ((1 - math.max(1.05, ui_scale)) * 0.4))
 
 	local iconSize = math.floor(fontSize * 4.4)
 	local iconPadding = math.floor(fontSize * 0.22)
@@ -2513,7 +2539,7 @@ local function drawEngineTooltip()
 	tracy.ZoneBeginN("W:Info:DrawEngineTooltip")
 	local mouseX, mouseY, lmb, mmb, rmb, mouseOffScreen, cameraPanMode = spGetMouseState()
 	if not cameraPanMode and not mouseOffScreen then
-		local fontSize = (height * vsy * 0.11) * (0.95 - ((1 - ui_scale) * 0.5))
+		local fontSize = externalCard.style and externalCard.style.fontSize or (height * vsy * 0.11) * (0.95 - ((1 - ui_scale) * 0.5))
 		if showEngineTooltip then
 			-- display default plaintext engine tooltip
 			local text, _ = font:WrapText(currentTooltip, contentWidth * (loadedFontSize / fontSize))
@@ -2820,7 +2846,8 @@ local function RightMouseButton(unitDefID, unitTable)
 	Spring.PlaySoundFile(sound_button2, 0.5, "ui")
 end
 
-function widget:MousePress(x, y, button)
+function widget:MousePress(x, y, button, external)
+	if externalCard.attached and not external then return end
 	if Spring.IsGUIHidden() then
 		return
 	end
@@ -2880,7 +2907,8 @@ local function unloadTransport(transportID, unitID, x, z, shift, depth)
 	end
 end
 
-function widget:MouseRelease(x, y, button)
+function widget:MouseRelease(x, y, button, external)
+	if externalCard.attached and not external then return end
 	if Spring.IsGUIHidden() then
 		return
 	end
@@ -2978,7 +3006,24 @@ function widget:MouseRelease(x, y, button)
 	return -1
 end
 
-function widget:DrawScreen()
+function widget:DrawScreen(style)
+	if externalCard.attached and not style then return end
+	if style then
+		externalCard.style = style
+		local w, h = style.width / vsx, style.height / vsy
+		if width ~= w or height ~= h or font ~= style.font or externalCard.fontSize ~= style.fontSize then
+			width, height = w, h
+			font, font2, loadedFontSize = style.font, style.font, style.loadedFontSize
+			externalCard.fontSize = style.fontSize
+			doUpdate, updateTex = true, true
+			if infoTex then gl.DeleteTexture(infoTex); infoTex = nil end
+		end
+		if backgroundRect[1] ~= style.left or backgroundRect[2] ~= style.bottom then
+			doUpdate, updateTex = true, true
+		end
+		backgroundRect[1], backgroundRect[2] = style.left, style.bottom
+		backgroundRect[3], backgroundRect[4] = style.left + style.width, style.bottom + style.height
+	end
 	tracy.ZoneBeginN("W:Info:DrawScreen")
 	glBlending(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
 	local x, y, b, b2, b3, mouseOffScreen, cameraPanMode = spGetMouseState()
@@ -2992,7 +3037,7 @@ function widget:DrawScreen()
 		return
 	end
 
-	if not infoBgTex then
+	if not style and not infoBgTex then
 		tracy.ZoneBeginN("W:Info:DrawScreen:CreateBackgroundTexture")
 		infoBgTex = gl.CreateTexture(math_floor(width * vsx), math_floor(height * vsy), {
 			target = GL.TEXTURE_2D,
@@ -3049,14 +3094,32 @@ function widget:DrawScreen()
 		gl.R2tHelper.RenderToTexture(infoTex, function()
 			gl.Translate(-1, -1, 0)
 			gl.Scale(2 / (width * vsx), 2 / (height * vsy), 0)
-			drawInfo()
+			if style then
+				local screenRect = backgroundRect
+				backgroundRect = { 0, 0, style.width, style.height }
+				customInfoArea, cellRect = {}, nil
+				drawInfo()
+				backgroundRect = screenRect
+				local function moveRect(rect)
+					if rect and rect[4] then
+						rect[1], rect[2] = rect[1] + screenRect[1], rect[2] + screenRect[2]
+						rect[3], rect[4] = rect[3] + screenRect[1], rect[4] + screenRect[2]
+					end
+				end
+				moveRect(customInfoArea)
+				for _, rect in pairs(cellRect or {}) do moveRect(rect) end
+			else
+				drawInfo()
+			end
 		end, true)
 		tracy.ZoneEnd()
 	end
 
-	if alwaysShow or not emptyInfo or (isPregame and (not mySpec or displayMapPosition)) then
+	local showContent = alwaysShow or not emptyInfo or (isPregame and (not mySpec or displayMapPosition))
+	if showContent then
 		tracy.ZoneBeginN("W:Info:DrawScreen:BlendTextures")
-		if infoBgTex then
+		if style then style.drawFrame(false) end
+		if not style and infoBgTex then
 			-- background element
 			gl.R2tHelper.BlendTexRect(
 				infoBgTex,
@@ -3480,6 +3543,7 @@ function checkChanges()
 	end
 	tracy.ZoneEnd()
 	tracy.ZoneEnd()
+	return showContent
 end
 
 function widget:SelectionChanged(sel)

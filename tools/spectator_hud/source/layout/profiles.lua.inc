@@ -73,7 +73,7 @@ S.layoutDisplayOptions = {
 	core = { "showResources", "showValues", "showFocus", "playerIdentityOptions", "rosterNameModes", "bold", "scaleMultiplier" },
 	chat = { "showTimestamps", "nameMode", "bold" },
 	player = { "showLabs", "showUnits", "nameMode", "bold" },
-	teamArmy = { "showLabels", "showMetrics", "bold" },
+	teamArmy = { "showLabels", "showMetrics", "bold", "comparePlayers" },
 	info = { "bold" },
 }
 S.layoutNativeDisplayOptions = {

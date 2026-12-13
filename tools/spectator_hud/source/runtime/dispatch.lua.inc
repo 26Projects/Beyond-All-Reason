@@ -48,9 +48,12 @@ end
 
 function widget:Initialize()
 	S.phase = "idle"
+	S.controlDirty = true
+	S.idleElapsed = 0
 end
 
 function widget:Shutdown()
+	S.clearControlPaint()
 	S.stopComponents()
 end
 
@@ -86,6 +89,15 @@ function widget:Update(dt)
 		return
 	end
 	if S.phase == "reloading" then return end
+	if S.phase == "idle" then
+		S.idleElapsed = S.idleElapsed + dt
+		if S.controlDirty or S.idleElapsed >= 0.25 then
+			S.idleElapsed = 0
+			S.refreshControl()
+			S.tickTakeover()
+		end
+		return
+	end
 	if S.profile and Spring.DiffTimers(Spring.GetTimer(), S.profile.start) >= 10 then finishProfile() end
 	S.tickTakeover()
 	if S.reloadRequested then return end
@@ -96,7 +108,11 @@ end
 
 function widget:DrawScreen()
 	if Spring.IsGUIHidden() then return end
-	if S.phase == "active" and not S.minimapSampled then
+	if S.phase ~= "active" then
+		S.drawControl()
+		return
+	end
+	if not S.minimapSampled then
 		S.readMinimap()
 		S.minimapSampled = not S.minimap.maximized
 	end
@@ -122,6 +138,7 @@ function widget:DrawScreen()
 			end
 		end
 	end
+	S.refreshControl()
 	S.drawControl()
 end
 
@@ -145,13 +162,14 @@ function S.windowAt(x, y, useDrawnBounds)
 end
 
 function widget:IsAbove(x, y)
-	if S.overMinimap(x, y) then return false end
-	return S.overControl(x, y) or S.windowAt(x, y, true) ~= nil
+	if S.overControl(x, y) then return true end
+	if S.phase ~= "active" or S.overMinimap(x, y) then return false end
+	return S.windowAt(x, y, true) ~= nil
 end
 
 function widget:GetTooltip(x, y)
-	if S.overMinimap(x, y) then return "" end
 	if S.overControl(x, y) then return BAR.I18N("ui.scouter.menu_hint", { default = "Enable Scouter or restore the original BAR interface." }) end
+	if S.phase ~= "active" or S.overMinimap(x, y) then return "" end
 	local child, key = S.windowAt(x, y)
 	if key and S.overFontSlider(key, x, y) then
 		return BAR.I18N("ui.scouter.font_slider_hint", { default = "Drag to set the font size. Right-click to restore automatic scaling." })
@@ -160,9 +178,8 @@ function widget:GetTooltip(x, y)
 end
 
 function widget:MousePress(x, y, button)
-	if S.overMinimap(x, y) then return false end
 	if button == 1 and S.overControl(x, y) then S.controlPressed = true; return true end
-	if S.phase ~= "active" then return false end
+	if S.phase ~= "active" or S.overMinimap(x, y) then return false end
 	for _, key in ipairs(S.mouseOrder) do
 		local child = S.visibleChild(key)
 		if child and (button == 1 or button == 3) and S.overFontSlider(key, x, y) then
@@ -203,21 +220,12 @@ function widget:MouseRelease(x, y, button)
 end
 
 function widget:MouseWheel(up, ...)
-	if S.overMinimap(Spring.GetMouseState()) then return false end
-	if S.phase ~= "active" then return false end
+	if S.phase ~= "active" or S.overMinimap(Spring.GetMouseState()) then return false end
 	for _, key in ipairs(S.wheelOrder) do
 		local child = S.visibleChild(key)
 		if child and child.MouseWheel and child:MouseWheel(up, ...) then return true end
 	end
 	return false
-end
-
-for _, name in ipairs({ "KeyPress", "KeyRelease", "TextInput" }) do
-	widget[name] = function(_, ...)
-		local chat = S.phase == "active" and S.visibleChild("chat")
-		if chat and chat[name] then return chat[name](chat, ...) end
-		return false
-	end
 end
 
 function widget:TextCommand(command)
@@ -283,6 +291,7 @@ function widget:SetConfigData(config)
 end
 
 function widget:ViewResize(...)
+	S.controlDirty = true
 	S.minimapSampled = false
 	return S.forward("ViewResize", ...)
 end

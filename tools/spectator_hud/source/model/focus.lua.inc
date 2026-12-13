@@ -46,7 +46,14 @@ function model.definitions(unitDefs, classes)
 			lab = "T" .. tech .. " " .. family
 			if tech == 3 then lab = (def.minWaterDepth or 0) > 0 and "T3 Amphib Gantry" or "T3 Gantry" end
 		end
-		definitions[id] = { cost = def.metalCost + def.energyCost / 60, category = category, lab = lab,
+		local name = (def.name or ""):lower()
+		local powerMilestone
+		if (def.energyMake or 0) > 0 then
+			if cp.geothermal then powerMilestone = "geo"
+			elseif name:match("afus$") then powerMilestone = "afus"
+			elseif name:match("fus$") then powerMilestone = "fusion" end
+		end
+		definitions[id] = { cost = def.metalCost + def.energyCost / 60, category = category, lab = lab, powerMilestone = powerMilestone,
 			buildPower = (def.isBuilder or def.isFactory) and def.buildSpeed or 0, tech = tech, isFactory = def.isFactory }
 	end
 	return definitions

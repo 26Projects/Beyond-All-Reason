@@ -91,7 +91,16 @@ local metricCount = #primaryMetrics + #secondaryMetrics + #mapMetrics
 local metricGroups = { primaryMetrics, secondaryMetrics, mapMetrics }
 local definitions = S.playerModel.definitions(UnitDefs, S.model.definitions(UnitDefs, Game.speedModClasses), Game.speedModClasses)
 
-local lossFrames = {}
+local lossFrames, playerLossFrames = {}, {}
+
+local function recordLoss(history, frame, side, cost)
+	local losses = history[frame]
+	if not losses then
+		losses = {}
+		history[frame] = losses
+	end
+	losses[side] = (losses[side] or 0) + cost
+end
 
 function widget:UnitDestroyed(unitID, unitDefID, teamID)
 	local definition = definitions[unitDefID]
@@ -102,56 +111,68 @@ function widget:UnitDestroyed(unitID, unitDefID, teamID)
 	if ally == nil then return end
 	local frame = Spring.GetGameFrame()
 	local _, _, _, _, progress = Spring.GetUnitHealth(unitID)
-	local losses = lossFrames[frame]
-	if not losses then
-		losses = {}
-		lossFrames[frame] = losses
-	end
-	losses[ally] = (losses[ally] or 0) + definition.armyCost * (progress or 1)
+	local cost = definition.armyCost * (progress or 1)
+	recordLoss(lossFrames, frame, ally, cost)
+	recordLoss(playerLossFrames, frame, teamID, cost)
 end
 
-local function sampleLosses()
+local function sampleLosses(history, active)
 	local frame = Spring.GetGameFrame()
 	local cutoff = frame - 60 * Game.gameSpeed
 	local totals = {}
-	for lossFrame, losses in pairs(lossFrames) do
+	for lossFrame, losses in pairs(history) do
 		if type(lossFrame) ~= "number" or lossFrame <= cutoff or lossFrame > frame or type(losses) ~= "table" then
-			lossFrames[lossFrame] = nil
+			history[lossFrame] = nil
 		else
 			for ally, amount in pairs(losses) do
 				if type(amount) == "number" then totals[ally] = (totals[ally] or 0) + amount end
 			end
 		end
 	end
-	for _, side in ipairs(metricBars or {}) do side.values.armyLosses = totals[side.id] or 0 end
+	if active then
+		for _, side in ipairs(metricBars or {}) do side.values.armyLosses = totals[side.id] or 0 end
+	end
 end
 
 local function sample()
 	drawText.widths = {}
-	sides = S.playerModel.teamArmies(Spring, definitions)
-	metricBars = window.showMetrics and teamBarModel.collect(Spring, metricDefinitions, select(2, Spring.GetSpectatingState()), Game.mapSizeX, Game.mapSizeZ) or nil
-	sampleLosses()
+	sides = S.playerModel.teamArmies(Spring, definitions, window.comparePlayers)
+	metricBars = window.showMetrics and teamBarModel.collect(Spring, metricDefinitions, select(2, Spring.GetSpectatingState()), Game.mapSizeX, Game.mapSizeZ, window.comparePlayers) or nil
+	sampleLosses(lossFrames, not window.comparePlayers)
+	sampleLosses(playerLossFrames, window.comparePlayers)
 end
 
 local function teamName(side)
+	if window.comparePlayers then
+		local _, leader = Spring.GetTeamInfo(side.teamID, false)
+		local name = leader and Spring.GetPlayerInfo(leader, false)
+		if name and name ~= "" then return name end
+		return BAR.I18N("ui.scouter.player_compare_team", { default = "Player team" }) .. " " .. side.teamID
+	end
 	return "Team " .. (side.ally + 1)
 end
 
+local function selectionKeys()
+	if window.comparePlayers then return "leftPlayerTeam", "rightPlayerTeam" end
+	return "leftAlly", "rightAlly"
+end
+
 local function selectedPair()
+	local leftKey, rightKey = selectionKeys()
 	local a, b
 	for _, side in ipairs(sides) do
-		if side.ally == window.leftAlly then a = side end
-		if side.ally == window.rightAlly then b = side end
+		if side.ally == window[leftKey] then a = side end
+		if side.ally == window[rightKey] then b = side end
 	end
 	a = a or sides[1]
 	if b == a then b = nil end
 	if not b then for _, side in ipairs(sides) do if side ~= a then b = side; break end end end
-	window.leftAlly, window.rightAlly = a and a.ally, b and b.ally
+	window[leftKey], window[rightKey] = a and a.ally, b and b.ally
 	return a, b
 end
 
 local function allTeams()
-	return window.viewMode == "stacked" or (window.viewMode ~= "comparison" and #sides > 2)
+	return not window.comparePlayers and (window.viewMode == "stacked" or (window.viewMode ~= "comparison" and #sides > 2))
 end
 
 local function compact(value)
@@ -291,7 +312,8 @@ local function layout()
 	window.h = math.min(height, math.max(contentHeight, preferredHeight))
 	if not window.x then window.x, window.y = (width - window.w) / (2 * width), (height - 8 * window.scale) / height end
 	selectedPair()
-	local other = window.teamMenu == "left" and window.rightAlly or window.leftAlly
+	local leftKey, rightKey = selectionKeys()
+	local other = window.teamMenu == "left" and window[rightKey] or window[leftKey]
 	if window.choiceSides ~= sides or window.choiceOther ~= other then
 		window.teamChoices = {}
 		for _, side in ipairs(sides) do if side.ally ~= other then window.teamChoices[#window.teamChoices + 1] = side end end
@@ -386,9 +408,20 @@ local function drawAdjust(label, font)
 		local multiTeamLabel = BAR.I18N("ui.scouter.multi_team_tool", { default = "Multi Team Tool" })
 		label(multiTeamLabel, window.left + 8 * rowScale, y,
 			math.min(labelSize, 100 * rowScale / (scale * math.max(1, font:GetTextWidth(multiTeamLabel)))))
-		label(allTeams() and "All teams" or "Compare", window.left + 167 * rowScale, y, labelSize, "oc")
-		label("Left: " .. teamName(a), window.left + 280 * rowScale, y, labelSize, "oc")
-		label("Right: " .. teamName(b), window.left + 394 * rowScale, y, labelSize, "oc")
+		local mode = window.comparePlayers and BAR.I18N("ui.scouter.player_compare", { default = "Player Compare" })
+			or allTeams() and "All teams" or "Compare"
+		label(mode, window.left + 167 * rowScale, y,
+			math.min(labelSize, 96 * rowScale / (scale * math.max(1, font:GetTextWidth(mode)))), "oc")
+		if draw.Button then
+			draw.Button(window.left + 162 * scale, toggleY - 9 * scale, window.left + 316 * scale, toggleY + 9 * scale)
+		end
+		label(window.comparePlayers and BAR.I18N("ui.scouter.team_compare_mode", { default = "Compare teams" })
+			or BAR.I18N("ui.scouter.player_compare_mode", { default = "Compare players" }),
+			window.left + 239 * scale, toggleY - 4 * scale, 10, "oc")
+		local leftName, rightName = "Left: " .. teamName(a), "Right: " .. teamName(b)
+		local labelWidth = 94 * rowScale / scale
+		label(leftName, window.left + 280 * rowScale, y, math.min(labelSize, labelWidth / math.max(1, font:GetTextWidth(leftName))), "oc")
+		label(rightName, window.left + 394 * rowScale, y, math.min(labelSize, labelWidth / math.max(1, font:GetTextWidth(rightName))), "oc")
 		drawText.flush()
 		shell.drawSliders(window, "teamArmy", window.controlsBottom + 12 * scale, 4)
 	end
@@ -400,7 +433,10 @@ local function drawAdjust(label, font)
 			local side = window.teamChoices[window.menuOffset + row]
 			local top = window.teamMenuTop - (row - 1) * 18 * scale
 			if draw.Button then draw.Button(window.teamMenuLeft, top - 18 * scale, window.teamMenuRight, top) end
-			label(teamName(side), window.teamMenuLeft + 6 * scale, top - 13 * scale, 10)
+			local name = teamName(side)
+			local nameSize = math.min(10, (window.teamMenuRight - window.teamMenuLeft - 17 * scale)
+				/ (scale * math.max(1, font:GetTextWidth(name))))
+			label(name, window.teamMenuLeft + 6 * scale, top - 13 * scale, nameSize)
 		end
 		drawText.flush()
 		if window.teamScroller then window.teamScroller:draw(false) end
@@ -597,8 +633,10 @@ function widget:MousePress(x, y, button)
 			end
 			local row = math.min(window.teamMenuRows, 1 + math.floor((window.teamMenuTop - y) / (18 * window.toolbarScale)))
 			local side = window.teamChoices[window.menuOffset + row]
-			if window.teamMenu == "left" then window.leftAlly = side.ally else window.rightAlly = side.ally end
-			window.viewMode, window.teamMenu = "comparison", nil
+			local leftKey, rightKey = selectionKeys()
+			window[window.teamMenu == "left" and leftKey or rightKey] = side.ally
+			if not window.comparePlayers then window.viewMode = "comparison" end
+			window.teamMenu = nil
 			layout(); return true
 		end
 		window.teamMenu = nil
@@ -610,12 +648,24 @@ function widget:MousePress(x, y, button)
 				and math.abs(y - (window.controlsTop - 65 * scale)) <= 9 * scale then
 				setVertical(not window.vertical)
 				layout()
+			elseif x >= window.left + 162 * scale and x <= window.left + 316 * scale
+				and math.abs(y - (window.controlsTop - 65 * scale)) <= 9 * scale then
+				window.comparePlayers = not window.comparePlayers
+				window.offset = 0
+				sample()
+				layout()
 			end
 			return true
 		end
 		if y < window.controlsTop - 28 * window.toolbarScale then
 			if x >= window.left + 116 * window.multiTeamScale and x <= window.left + 218 * window.multiTeamScale then
-				window.viewMode = allTeams() and "comparison" or "stacked"
+				if window.comparePlayers then
+					window.comparePlayers = false
+					window.offset = 0
+					sample()
+				else
+					window.viewMode = allTeams() and "comparison" or "stacked"
+				end
 			elseif x >= window.left + 228 * window.multiTeamScale and x <= window.left + 332 * window.multiTeamScale then
 				window.teamMenu, window.menuOffset = "left", 0
 			elseif x >= window.left + 342 * window.multiTeamScale and x <= window.left + 446 * window.multiTeamScale then
@@ -675,7 +725,9 @@ function widget:GetConfigData()
 	return { layoutVersion = 2, x = window.x, y = window.y, width = window.width, height = window.height, hidden = window.hidden,
 		bold = window.bold, opacity = window.opacity, gameID = Game.gameID,
 		vertical = window.vertical, orientationSizes = window.orientationSizes,
-		showMetrics = window.showMetrics, showLabels = window.showLabels, lossFrames = lossFrames, viewMode = window.viewMode, leftAlly = window.leftAlly, rightAlly = window.rightAlly }
+		showMetrics = window.showMetrics, showLabels = window.showLabels, lossFrames = lossFrames, viewMode = window.viewMode, leftAlly = window.leftAlly, rightAlly = window.rightAlly,
+		comparePlayers = window.comparePlayers, leftPlayerTeam = window.leftPlayerTeam, rightPlayerTeam = window.rightPlayerTeam,
+		playerLossFrames = playerLossFrames }
 end
 
 function widget:SetConfigData(config)
@@ -693,12 +745,18 @@ function widget:SetConfigData(config)
 	window.opacity = math.max(0, math.min(1, tonumber(config.opacity) or Spring.GetConfigFloat("ui_opacity", 0.7)))
 	window.adjusting, window.teamMenu = false, nil
 	window.viewMode, window.leftAlly, window.rightAlly = nil, nil, nil
+	window.leftPlayerTeam, window.rightPlayerTeam = nil, nil
+	window.comparePlayers = config.comparePlayers == true or nil
 	lossFrames = Game.gameID and config.gameID == Game.gameID and type(config.lossFrames) == "table" and config.lossFrames or {}
+	playerLossFrames = Game.gameID and config.gameID == Game.gameID and type(config.playerLossFrames) == "table" and config.playerLossFrames or {}
 	if config.gameID == Game.gameID then
+		window.leftPlayerTeam = tonumber(config.leftPlayerTeam)
+		window.rightPlayerTeam = tonumber(config.rightPlayerTeam)
 		window.viewMode = config.viewMode == "comparison" and "comparison" or config.viewMode == "stacked" and "stacked" or nil
 		window.leftAlly = type(config.leftAlly) == "number" and config.leftAlly or nil
 		window.rightAlly = type(config.rightAlly) == "number" and config.rightAlly or nil
 	end
+	if #sides > 0 then sample() end
 end
 
 function widget:Shutdown()

@@ -202,6 +202,29 @@ local function observeCommander(unitID, defID, teamID, baseline, reason)
 	end
 end
 
+rowLayout.powerMilestones = {}
+rowLayout.powerMessages = {
+	geo = { key = "ui.scouter.first_geo", default = "%{player} brought their first geothermal plant online" },
+	fusion = { key = "ui.scouter.first_fusion", default = "%{player} brought their first fusion reactor online" },
+	afus = { key = "ui.scouter.first_afus", default = "%{player} brought their first advanced fusion reactor online" },
+}
+
+function rowLayout.observePowerMilestone(teamID, milestone, announce)
+	if not milestone then return end
+	local seen = rowLayout.powerMilestones[teamID]
+	if not seen then
+		seen = {}
+		rowLayout.powerMilestones[teamID] = seen
+	end
+	if seen[milestone] then return end
+	seen[milestone] = true
+	if announce then
+		local text = rowLayout.powerMessages[milestone]
+		insertHistory({ team = teamID, frame = Spring.GetGameFrame(), kind = "power_milestone",
+			message = BAR.I18N(text.key, { player = state.teams[teamID].name, default = text.default }) })
+	end
+end
+
 local function observe(unitID, baseline, reason)
 	local teamID = Spring.GetUnitTeam(unitID)
 	if not teamID or not state.teams[teamID] then return false end
@@ -219,6 +242,10 @@ local function observe(unitID, baseline, reason)
 	local lab, started = model.observe(state, unitID, defID, teamID, progress, Spring.GetGameFrame(), baseline)
 	if started and not baseline then notify(teamID, started, reason == "created" and "started" or "construction") end
 	if lab and not baseline then notify(teamID, lab, (reason == "finished" or watchedConstruction) and "online" or "spotted") end
+	if progress >= 1 then
+		rowLayout.observePowerMilestone(teamID, definitions[defID].powerMilestone,
+			not baseline and (reason == "finished" or watchedConstruction))
+	end
 	observeCommander(unitID, defID, teamID, baseline, reason)
 	return true
 end
@@ -262,6 +289,13 @@ end
 
 function widget:Initialize()
 	reset()
+	if restored and restored.gameID == Game.gameID and type(restored.powerMilestones) == "table" then
+		for teamID, seen in pairs(restored.powerMilestones) do
+			if type(teamID) == "number" and type(seen) == "table" then
+				rowLayout.powerMilestones[teamID] = { geo = seen.geo == true, fusion = seen.fusion == true, afus = seen.afus == true }
+			end
+		end
+	end
 	if restored and restored.gameID == Game.gameID and restored.perspective == perspective then
 		for teamID, labs in pairs(restored.labs) do
 			if state.teams[teamID] then

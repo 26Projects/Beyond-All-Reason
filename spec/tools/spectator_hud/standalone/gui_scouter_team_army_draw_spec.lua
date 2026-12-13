@@ -30,6 +30,7 @@ describe("Scouter Team Armies drawing", function()
 			end,
 		}
 		local sides, bars = {}, {}
+		local individualSamples = 0
 		for index = 1, 3 do
 			local army = { count = 1, value = index * 80 }
 			sides[index] = { ally = index - 1, teamID = index, army = { Land = army, Air = army, Sea = army } }
@@ -41,7 +42,8 @@ describe("Scouter Team Armies drawing", function()
 				preferences = {},
 				manualFontSizes = {},
 				model = { definitions = noop },
-				playerModel = { armyDomains = { "Land", "Sea", "Air" }, definitions = noop, teamArmies = function()
+				playerModel = { armyDomains = { "Land", "Sea", "Air" }, definitions = noop, teamArmies = function(_, _, players)
+					if players then individualSamples = individualSamples + 1 end
 					return sides
 				end },
 				bars = {
@@ -72,12 +74,14 @@ describe("Scouter Team Armies drawing", function()
 				setContentScrollbar = noop,
 				drawCornerGrips = noop,
 			},
-			BAR = { I18N = function(_, options)
-				return options.default
+			BAR = { I18N = function(key, options)
+				return options and options.default or key
 			end },
 			Game = { gameSpeed = 30, gameID = "test" },
 			UnitDefs = {},
 			Spring = {
+				GetTeamInfo = function(id) return id, id end,
+				GetPlayerInfo = function(id) return "Player " .. id end,
 				GetConfigFloat = one,
 				GetGameFrame = one,
 				GetSpectatingState = function()
@@ -150,5 +154,20 @@ describe("Scouter Team Armies drawing", function()
 		assert.equals(1, config.rightAlly)
 		widget:MousePress(left + 110, top - 89, 1)
 		assert.is_false(widget:GetConfigData().vertical)
+		top, left = (unpack or table.unpack)(env.WG.scouterTeamArmy.GetPosition())
+		widget:MousePress(left + 200, top - 89, 1)
+		assert.is_true(widget:GetConfigData().comparePlayers)
+		assert.equals(1, individualSamples)
+		printed = {}
+		widget:DrawScreen()
+		assert.is_true(printed["Player Compare"] and printed["Left: Player 1"] and printed["Right: Player 2"])
+		widget:MousePress(left + 280, top - 68, 1)
+		widget:MousePress(left + 250, top - 153, 1)
+		local playerConfig = widget:GetConfigData()
+		assert.equals(2, playerConfig.leftPlayerTeam)
+		assert.equals(config.leftAlly, playerConfig.leftAlly)
+		widget:MousePress(left + 200, top - 89, 1)
+		assert.is_false(widget:GetConfigData().comparePlayers)
+		assert.equals(config.leftAlly, widget:GetConfigData().leftAlly)
 	end)
 end)

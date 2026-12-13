@@ -44,6 +44,8 @@ Music window geometry and leaves BAR's music preferences and playlists with BAR.
 
 When editing a panel, start in its `panels/` file. Chat and Unit Details keep
 Scouter's window and toolbar code in their respective `window.lua.inc` files.
+The Scouter Chat window uses `WG.chat.ExternalWindow` from this branch's
+`luaui/Widgets/gui_chat.lua`.
 Use `window.lua.inc` at the root of `source/` for behavior shared by multiple
 panels. Events, Replay Controls, Team Armies, Player Details, Unit Details,
 Chat, and the main Scouter roster use its shared window shell. Music uses the same placement and drag
@@ -83,13 +85,16 @@ source and the rebuilt download together so the raw GitHub link stays current.
 - [x] **Vote interface** — BAR owns Team Resign and other vote state, drawing,
   and buttons. Scouter supplies placement, dragging, and snapping, and keeps
   blur off. Older BAR builds keep the stock Vote interface.
-- [ ] **Chat and Unit Details** — Larger code savings need additional API
-  coverage. Check whether the stock widgets can supply Chat input, history,
-  autocomplete, emoji, and unit-card content to Scouter's shell.
+- [x] **Chat** — BAR owns message handling, input, autocomplete, and emoji.
+  Scouter owns its resizable window, history layout, timestamps, and scrolling.
+  The external Chat window keeps blur off. Older BAR builds keep stock Chat.
+- [x] **Unit Details** — BAR owns hover and selection cards. Scouter supplies
+  the resizable window, card placement and styling, and keeps blur off. Older
+  BAR builds retain the native Unit Details widget.
 
-- [ ] **Clear Map Markers** — Check whether Scouter can render its toolbar
-  button while BAR owns marker clearing and continuous clearing. The stock API
-  exposes the continuous state, so check which commands can be shared.
+- [x] **Clear Map Markers** — BAR owns the eraser button, one-time clearing,
+  and continuous clearing. Scouter supplies its toolbar position. Older BAR
+  builds keep the stock eraser button.
 - [ ] **Window adjustments** — Consolidate repeated Adjust UI button placement
   and hit bounds. Start with the font, opacity, and bold controls shared by
   Player Details and Team Armies. Keep their panel-specific buttons in place.
@@ -99,6 +104,19 @@ source and the rebuilt download together so the raw GitHub link stays current.
 - [x] **Built-in resolution layouts** — Share repeated settings across the
   three presets. The expanded tables matched the previous presets field for
   field, including window visibility and panel settings.
+
+### Player Compare
+
+Open **Team Armies → Adjust UI → Compare players** and choose the left and
+right players. Scouter compares their in-game team IDs, so players sharing
+control of a team also share its stats. The comparison includes estimated map
+control and recent army losses. Use **Compare teams** to return to the saved
+team pair.
+
+### Event tracker TODOs
+
+- [x] Track when each player first brings geothermal power, fusion, and
+  advanced fusion (AFUS) online. Check that each milestone appears once.
 
 ### Performance TODOs
 
@@ -188,10 +206,11 @@ where callback time moved. Overall FPS needs a matched replay comparison.
 
 #### 5. Follow up where it still feels slow — Codex
 
-- [ ] **Scouter off-state usage** — Investigate the Widget Selector reading of
-  0.5% CPU and 74k allocations with Scouter switched off via its toolbar icon.
-  Use Show data after the profiler settles to identify the remaining callbacks
-  and check how much work is needed for the icon and reactivation.
+- [x] **Scouter off-state usage** — Cache the toolbar icon, skip panel work, and
+  check the icon position and takeover state at most four times per second
+  during steady idle. Only check the minimap for pointer hits on the icon.
+- [ ] Recheck the off-state CPU and allocation rate in Widget Selector after
+  the profiler settles. The earlier reading was 0.5% CPU and 74k allocations.
 - [x] **Mouse hit testing** — Reject pointer misses outside the last drawn roster,
   Chat, Player Details, Team Armies, Music, Events, and Replay Controls bounds. Keep a live hit test for controls and other panels.
 - [x] Compare fixed pointer checks in pregame and early match.

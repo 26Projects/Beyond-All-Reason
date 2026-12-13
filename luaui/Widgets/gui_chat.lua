@@ -1254,6 +1254,7 @@ function state.clearChatInputGuishader()
 end
 
 function state.updateChatInputGuishader(left, bottom, right, top)
+	if state.externalHost then return end
 	if not WG.guishader then
 		if state.chatInputGuishaderDlist then
 			state.chatInputGuishaderDlist = glDeleteList(state.chatInputGuishaderDlist)
@@ -1317,13 +1318,19 @@ function state.drawEmojiPickerGrid(inputAlpha, inputFontSize)
 	local iconInset = floor(pickerItemSize * 0.14)
 	local uvInset = ChatEmoji.GetTexcoordInset()
 
+	if state.externalHost then
+		local dx, dy = state.externalHost.PlacePopup(pickerLeft, pickerBottom, pickerRight, pickerTop, vsx, vsy)
+		if not dx then state.emojiPickerRect = nil; return end
+		pickerLeft, pickerRight = pickerLeft + dx, pickerRight + dx
+		pickerBottom, pickerTop = pickerBottom + dy, pickerTop + dy
+	end
 	state.emojiPickerRect = { pickerLeft, pickerBottom, pickerRight, pickerTop }
 	state.emojiPickerItemSize = pickerItemSize
 	state.emojiPickerColumns = pickerColumns
 	state.emojiPickerPadding = pickerPadding
 	glColor(0, 0, 0, inputAlpha * 1.12)
 	RectRound(pickerLeft, pickerBottom, pickerRight, pickerTop, elementCorner * 0.7, 0, 0, 1, 1)
-	if WG.guishader then
+	if WG.guishader and not state.externalHost then
 		WG.guishader.InsertRect(pickerLeft, pickerBottom, pickerRight, pickerTop, "chatinputemojipicker", widget)
 	end
 	for i = 1, #emojiAutocompleteAliases do
@@ -2255,6 +2262,7 @@ function widget:Update(dt)
 		end
 	end
 
+	if state.externalHost then return end
 	local x, y, _ = spGetMouseState()
 
 	if topbarArea then
@@ -2344,16 +2352,20 @@ end
 
 drawChatInput = function()
 	if showTextInput then
-		if topbarArea then
+		local external = state.externalHost and state.externalInput
+		if state.externalHost and not external then return end
+		local activationArea = external and external.area or activationArea
+		local font = external and external.font or font
+		if not external and topbarArea then
 			scrollingPosY = floor(
 				topbarArea[2] - elementMargin - backgroundPadding - backgroundPadding - (lineHeight * maxLinesScroll)
 			) / vsy
 		end
-		local chatlogHeightDiff = historyMode and floor(vsy * (scrollingPosY - posY)) or 0
-		local inputFontSize = floor(usedFontSize * 1.03)
+		local chatlogHeightDiff = not external and historyMode and floor(vsy * (scrollingPosY - posY)) or 0
+		local inputFontSize = external and external.size or floor(usedFontSize * 1.03)
 		local inputHeight = floor(inputFontSize * 2.3)
 		local leftOffset = floor(lineHeight * 0.7)
-		local distance = (historyMode and inputHeight + elementMargin + elementMargin or elementMargin)
+		local distance = (not external and historyMode and inputHeight + elementMargin + elementMargin or elementMargin)
 		local isLabel = inputMode == "label"
 		local isCmd = not isLabel and ssub(inputText, 1, 1) == "/"
 		local usedFont = isCmd and font3 or font
@@ -2404,7 +2416,7 @@ drawChatInput = function()
 
 			-- background
 			local r, g, b, a
-			local inputAlpha = mathMin(0.36, ui_opacity * 0.66)
+			local inputAlpha = external and external.opacity or mathMin(0.36, ui_opacity * 0.66)
 			if showEmojiButton then
 				state.emojiButtonRect =
 					{ x2 - elementPadding - emojiButtonSize, emojiButtonY1, x2 - elementPadding, emojiButtonY2 }
@@ -2620,40 +2632,48 @@ drawChatInput = function()
 				local height = (
 					autocLineHeight * mathMin(allowMultiAutocompleteMax, #autocompleteWords - 1) + leftOffset
 				) + (#autocompleteWords > allowMultiAutocompleteMax + 1 and autocLineHeight or 0)
-				glColor(0, 0, 0, inputAlpha)
-				RectRound(xPos - leftOffset, yPos - height, x2 - elementMargin, yPos, elementCorner * 0.6, 0, 0, 1, 1)
-				if WG.guishader then
-					WG.guishader.InsertRect(
-						xPos - leftOffset,
-						yPos - height,
-						x2 - elementPadding,
-						yPos,
-						"chatinputautocomplete",
-						widget
-					)
+				local suggestionRight = x2 - elementMargin
+				local dx, dy = 0, 0
+				if external then
+					dx, dy = state.externalHost.PlacePopup(xPos - leftOffset, yPos - height, suggestionRight, yPos, vsx, vsy)
 				end
-				local addHeight = floor((inputFontSize * scale) * 1.35) - autocLineHeight
-				for i, word in ipairs(autocompleteWords) do
-					if i > 1 then
-						addHeight = addHeight + autocLineHeight
-						usedFont:SetTextColor(r, g, b, 0.8)
-						usedFont:Print(letters, xPos, yPos - addHeight, inputFontSize * scale, "")
-						usedFont:SetTextColor(r, g, b, 0.35)
-						if i <= allowMultiAutocompleteMax + 1 then
-							usedFont:Print(
-								ssub(word, letterCount + 1),
-								xPos + lettersWidth,
-								yPos - addHeight,
-								inputFontSize * scale,
-								""
-							)
-						else
-							local text = ""
-							for i = 1, #word do
-								text = text .. "."
+				if dx then
+					xPos, yPos, suggestionRight = xPos + dx, yPos + dy, suggestionRight + dx
+					glColor(0, 0, 0, inputAlpha)
+					RectRound(xPos - leftOffset, yPos - height, suggestionRight, yPos, elementCorner * 0.6, 0, 0, 1, 1)
+					if WG.guishader and not state.externalHost then
+						WG.guishader.InsertRect(
+							xPos - leftOffset,
+							yPos - height,
+							x2 - elementPadding,
+							yPos,
+							"chatinputautocomplete",
+							widget
+						)
+					end
+					local addHeight = floor((inputFontSize * scale) * 1.35) - autocLineHeight
+					for i, word in ipairs(autocompleteWords) do
+						if i > 1 then
+							addHeight = addHeight + autocLineHeight
+							usedFont:SetTextColor(r, g, b, 0.8)
+							usedFont:Print(letters, xPos, yPos - addHeight, inputFontSize * scale, "")
+							usedFont:SetTextColor(r, g, b, 0.35)
+							if i <= allowMultiAutocompleteMax + 1 then
+								usedFont:Print(
+									ssub(word, letterCount + 1),
+									xPos + lettersWidth,
+									yPos - addHeight,
+									inputFontSize * scale,
+									""
+								)
+							else
+								local text = ""
+								for i = 1, #word do
+									text = text .. "."
+								end
+								usedFont:Print(text, xPos + lettersWidth, yPos - addHeight, inputFontSize * scale, "")
+								break
 							end
-							usedFont:Print(text, xPos + lettersWidth, yPos - addHeight, inputFontSize * scale, "")
-							break
 						end
 					end
 				end
@@ -2671,18 +2691,26 @@ drawChatInput = function()
 				local infoTextX = infoLeft + leftOffset
 				local infoTextWidth = floor(usedFont:GetTextWidth(state.autocompleteInfoText) * (inputFontSize * 0.92))
 				local infoRight = infoTextX + infoTextWidth + leftOffset
-				glColor(0, 0, 0, inputAlpha * 0.9)
-				RectRound(infoLeft, infoBottom, infoRight, infoTop, elementCorner * 0.45, 0, 1, 1, 1)
-				usedFont:SetTextColor(r, g, b, 0.62)
-				usedFont:Print(
-					state.autocompleteInfoText,
-					infoTextX,
-					infoBottom + floor(infoHeight * 0.34),
-					inputFontSize * 0.92,
-					"o"
-				)
-				if WG.guishader then
-					WG.guishader.InsertRect(infoLeft, infoBottom, infoRight, infoTop, "chatinputinfo", widget)
+				local dx, dy = 0, 0
+				if external then
+					dx, dy = state.externalHost.PlacePopup(infoLeft, infoBottom, infoRight, infoTop, vsx, vsy)
+				end
+				if dx then
+					infoLeft, infoRight, infoTextX = infoLeft + dx, infoRight + dx, infoTextX + dx
+					infoBottom, infoTop = infoBottom + dy, infoTop + dy
+					glColor(0, 0, 0, inputAlpha * 0.9)
+					RectRound(infoLeft, infoBottom, infoRight, infoTop, elementCorner * 0.45, 0, 1, 1, 1)
+					usedFont:SetTextColor(r, g, b, 0.62)
+					usedFont:Print(
+						state.autocompleteInfoText,
+						infoTextX,
+						infoBottom + floor(infoHeight * 0.34),
+						inputFontSize * 0.92,
+						"o"
+					)
+					if WG.guishader and not state.externalHost then
+						WG.guishader.InsertRect(infoLeft, infoBottom, infoRight, infoTop, "chatinputinfo", widget)
+					end
 				end
 			else
 				if WG.guishader then
@@ -3205,6 +3233,7 @@ drawTextInput = function()
 end
 
 function widget:DrawScreen()
+	if state.externalHost then return end
 	-- Prefer a draw-only frame for cache rebuilds, but never defer them twice.
 	state.skipOptionalDrawWork = state.gameFrameHappened and not state.deferredDrawWork
 	state.deferredDrawWork = state.skipOptionalDrawWork
@@ -3894,14 +3923,21 @@ function widget:KeyPress(key, mods, isRepeat, label, unicode, scanCode, actions)
 				end
 			end
 		else
+			local draft
+			if state.externalHost then
+				local canOpen
+				canOpen, draft = state.externalHost.OpenInput()
+				if not canOpen then return false end
+			end
 			cancelChatInput()
 			showTextInput = true
-			if showHistoryWhenChatInput then
+			if not state.externalHost and showHistoryWhenChatInput then
 				historyMode = "chat"
 				maxLinesScroll = maxLinesScrollChatInput
 			end
 			widgetHandler.textOwner = self -- non handler = true: widgetHandler:OwnText()
 			ensureInputHistoryDraft()
+			if draft then state.insertInputTextAtCursor(draft) end
 			if ctrl then
 				inputMode = ""
 			elseif alt then
@@ -3922,7 +3958,7 @@ function widget:KeyPress(key, mods, isRepeat, label, unicode, scanCode, actions)
 
 	-- history view: PGUP/PGDN page through it, HOME/END jump to its oldest/newest line
 	-- (while typing HOME/END move the text cursor, so there it takes CTRL + HOME/END)
-	if historyMode then
+	if historyMode and not state.externalHost then
 		local page = key == 280 or key == 281
 		if page or ((key == 278 or key == 279) and (ctrl or not showTextInput)) then
 			state.scrollHistory(key == 280 or key == 278, page and maxLinesScroll or math.huge)
@@ -4180,7 +4216,7 @@ function widget:KeyPress(key, mods, isRepeat, label, unicode, scanCode, actions)
 	return true
 end
 
-function widget:MousePress(x, y, button)
+function state.externalMousePress(x, y, button)
 	if state.mapDrawActive then
 		local worldX, worldY, worldZ = state.getMapmarkWorldPosition(x, y)
 		if worldX and worldY and worldZ then
@@ -4293,7 +4329,7 @@ function widget:MousePress(x, y, button)
 	return false
 end
 
-function widget:MouseMove(x, y, dx, dy, button)
+function state.externalMouseMove(x, y, dx, dy, button)
 	if not state.mapDrawActive or (button ~= 1 and button ~= 3) then
 		return
 	end
@@ -4316,7 +4352,7 @@ function widget:MouseMove(x, y, dx, dy, button)
 	return true
 end
 
-function widget:MouseRelease(x, y, button)
+function state.externalMouseRelease(x, y, button)
 	if state.mapDrawActive and (button == 1 or button == 2 or button == 3) then
 		state.mapDrawLastX = nil
 		state.mapDrawLastZ = nil
@@ -4421,7 +4457,20 @@ function state.scrollHistory(up, scrollAmount)
 	end
 end
 
+function widget:MousePress(x, y, button)
+	if not state.externalHost then return state.externalMousePress(x, y, button) end
+end
+
+function widget:MouseMove(x, y, dx, dy, button)
+	if not state.externalHost then return state.externalMouseMove(x, y, dx, dy, button) end
+end
+
+function widget:MouseRelease(x, y, button)
+	if not state.externalHost then return state.externalMouseRelease(x, y, button) end
+end
+
 function widget:MouseWheel(up, value)
+	if state.externalHost then return false end
 	if historyMode and not Spring.IsGUIHidden() then
 		local alt, ctrl, meta, shift = Spring.GetModKeyState()
 		state.scrollHistory(up, shift and maxLinesScroll or (ctrl and 3 or 1))
@@ -4432,6 +4481,7 @@ function widget:MouseWheel(up, value)
 end
 
 function widget:WorldTooltip(ttType, data1, data2, data3)
+	if state.externalHost then return end
 	local x, y, _ = spGetMouseState()
 	local chatlogHeightDiff = historyMode and floor(vsy * (scrollingPosY - posY)) or 0
 	if
@@ -4731,6 +4781,62 @@ function widget:Initialize()
 	Spring.SendCommands("console 0")
 
 	WG.chat = {}
+	WG.chat.ExternalWindow = {
+		SetHost = function(host)
+			if state.externalHost == host then return end
+			state.externalHost, state.externalInput = host, nil
+			state.uiDirty, updateTextInputDlist = true, true
+			if host then
+				historyMode = false
+				state.setChatBlurArea(nil)
+				state.clearChatInputGuishader()
+				if WG.guishader then
+					WG.guishader.RemoveRect("chatinputautocomplete")
+					WG.guishader.RemoveRect("chatinputinfo")
+					WG.guishader.RemoveRect("chatinputemojipicker")
+				end
+			end
+		end,
+		ImportHistory = function(config)
+			local import = {}
+			if #inputHistory == 0 then import.inputHistory = config.inputHistory end
+			local gameID = Game.gameID or Spring.GetGameRulesParam("GameID")
+			if #orgLines == 0 and gameID and config.gameID == gameID then
+				import.gameID, import.playernames = gameID, config.playernames
+				import.orgLinesPacked, import.orgLines = config.orgLinesPacked, config.orgLines
+				widget:SetConfigData(import)
+				for id, params in ipairs(orgLines) do
+					processAddConsoleLine(params[1], params[2], id)
+				end
+				state.uiDirty = true
+			elseif import.inputHistory then
+				widget:SetConfigData(import)
+			end
+		end,
+		GetHistory = function(console)
+			local dirty = state.uiDirty
+			state.uiDirty = false
+			return console and consoleLines or chatLines, dirty
+		end,
+		GetInputState = function()
+			return showTextInput, state.mapDrawActive, chobbyInterface, elementMargin
+		end,
+		UpdateInput = function(layout, changed)
+			state.externalInput = layout
+			if changed then updateTextInputDlist = true end
+		end,
+		DrawInput = function()
+			if state.externalInput then drawTextInput() end
+		end,
+		SuspendInput = function()
+			local draft = inputText
+			cancelChatInput()
+			return draft
+		end,
+		MousePress = state.externalMousePress,
+		MouseMove = state.externalMouseMove,
+		MouseRelease = state.externalMouseRelease,
+	}
 	WG.chat.isInputActive = function()
 		return showTextInput
 	end

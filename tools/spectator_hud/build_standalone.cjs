@@ -17,19 +17,9 @@ const sourceFiles = [
 	"panels/music_window.lua.inc",
 	"panels/player_camera.lua.inc",
 	"panels/clear_markers.lua.inc",
-	// Unit Details keeps BAR's card and selection code separate from the Scouter window adapter.
-	"panels/unit_details/state.lua.inc",
-	"panels/unit_details/selection.lua.inc",
-	"panels/unit_details/unit_card.lua.inc",
-	"panels/unit_details/input_and_render.lua.inc",
+	// Unit Details supplies the shell around BAR's unit card.
 	"panels/unit_details/window.lua.inc",
-	// Chat's window adapter comes after the bundled BAR chat implementation.
-	"panels/chat/state.lua.inc",
-	"panels/chat/messages.lua.inc",
-	"panels/chat/events_and_updates.lua.inc",
-	"panels/chat/render.lua.inc",
-	"panels/chat/input.lua.inc",
-	"panels/chat/lifecycle.lua.inc",
+	// Chat renders history in Scouter and delegates input to BAR.
 	"panels/chat/window.lua.inc",
 	// Scouter-specific panels and their shared army graphics.
 	"panels/toolbar_indicators.lua.inc",

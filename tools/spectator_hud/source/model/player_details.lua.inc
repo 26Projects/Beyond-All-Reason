@@ -103,18 +103,19 @@ function model.collect(api, definitions, team)
 	return data
 end
 
-function model.teamArmies(api, definitions)
+function model.teamArmies(api, definitions, comparePlayers)
 	local spectator, full = api.GetSpectatingState()
 	if not (spectator and full) then return {} end
 	local sides = {}
 	for _, team in ipairs(api.GetTeamList()) do
 		if team ~= api.GetGaiaTeamID() then
 			local _, _, _, _, _, ally = api.GetTeamInfo(team, false)
-			local side = sides[ally]
+			local sideID = comparePlayers and team or ally
+			local side = sides[sideID]
 			if not side then
-				side = { ally = ally, teamID = team, army = {}, armyValue = 0 }
+				side = { ally = sideID, teamID = team, army = {}, armyValue = 0 }
 				for _, domain in ipairs(model.armyDomains) do side.army[domain] = { count = 0, value = 0, share = 0 } end
-				sides[ally] = side
+				sides[sideID] = side
 			end
 			for _, unit in ipairs(api.GetTeamUnits(team) or {}) do
 				local definition = definitions[api.GetUnitDefID(unit)]

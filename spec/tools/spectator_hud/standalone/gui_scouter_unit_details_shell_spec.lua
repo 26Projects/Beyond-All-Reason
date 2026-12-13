@@ -6,9 +6,10 @@ describe("Scouter Unit Details", function()
 		local source = file:read("*a")
 		file:close()
 		local shell = assert(source:match("(local function paintShellButton.-)S%.model ="))
-		local window = assert(source:match("(local unitWindow = %b{}.-)return widget%s+end%s+S%.privateGlobals%.chat"))
+		local window = assert(source:match("(S%.factories%.info = .-return widget%s+end)"))
 		local function noop() end
 		local presses, releases, contentDraws, labels = 0, 0, 0, {}
+		local selected, attached = 0, false
 		local font = {
 			Begin = noop, End = noop, SetTextColor = noop, SetOutlineColor = noop,
 			GetTextWidth = function(_, value) return #value / 2 end,
@@ -16,6 +17,7 @@ describe("Scouter Unit Details", function()
 		}
 		local env = setmetatable({
 			S = {
+				factories = {},
 				manualFontSizes = {},
 				scaledFontSize = function() return 11 end,
 				toolbarScale = function() return 1 end,
@@ -27,28 +29,38 @@ describe("Scouter Unit Details", function()
 				GetViewGeometry = function() return 1000, 800 end,
 				GetConfigFloat = function(_, default) return default end,
 			},
-			WG = { FlowUI = { Draw = { Button = noop } } },
+			WG = {
+				FlowUI = { Draw = { Button = noop } },
+				fonts = { getFont = function() return font, 11 end },
+				info = { ExternalCard = {
+					SetAttached = function(value) attached = value end,
+					GetDisplaySettings = function() return {} end,
+					SetDisplaySettings = noop,
+					GetSelectionCount = function() return selected end,
+					Draw = function(style)
+						assert.equals(100, style.left)
+						assert.equals(320, style.width)
+						contentDraws = contentDraws + 1
+						style.drawFrame(false)
+						return true
+					end,
+					MousePress = function() presses = presses + 1; return true end,
+					MouseRelease = function() releases = releases + 1; return true end,
+				} },
+			},
 			BAR = { I18N = function(_, options) return options.default end },
 			gl = { Color = noop, Rect = noop },
-			widget = {
-				Initialize = noop, SetConfigData = noop,
-				GetConfigData = function() return {} end,
-				DrawUnitContent = function() contentDraws = contentDraws + 1; return true end,
-				MousePress = function() presses = presses + 1; return true end,
-				MouseRelease = function() releases = releases + 1; return true end,
-			},
-			width = 0.32, height = 0.2, vsx = 1000, vsy = 800, font = font,
-			displayMode = "hover", SelectedUnitsCount = 0,
 		}, { __index = _G })
 		local code = shell .. window
 		local chunk = loadstring and setfenv(assert(loadstring(code)), env) or assert(load(code, path, "t", env))
 		chunk()
-		local widget = env.widget
+		local widget = {}
+		env.S.factories.info(widget)
 		widget:Initialize()
 		widget:SetConfigData({ scouterWindow = { x = 0.1, y = 0.8, width = 320, height = 160 } })
 		widget:DrawScreen()
 		assert.is_true(labels["Unit details"])
-		env.displayMode, env.SelectedUnitsCount = "selection", 3
+		selected = 3
 		widget:DrawScreen()
 		assert.is_true(labels["Selected units (3)"])
 		assert.is_true(widget:MousePress(130, 550, 1))
@@ -60,5 +72,8 @@ describe("Scouter Unit Details", function()
 		assert.equals(2, contentDraws)
 		assert.equals(1, presses)
 		assert.equals(1, releases)
+		assert.is_true(attached)
+		widget:Shutdown()
+		assert.is_false(attached)
 	end)
 end)

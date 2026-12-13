@@ -11,7 +11,7 @@ function widget:GetInfo()
 		license = "GNU GPL, v2 or later", layer = 0, enabled = false,
 		replaces = Spring.GetSpectatingState() and Spring.GetConfigInt(S.enabledKey, 1) == 1 and {
 			"Spectator HUD", "AdvPlayersList", "AdvPlayersList Game Info", "AdvPlayersList Unit Totals",
-			"Clearmapmarks button", "Info", "Build menu", "Grid menu", "Order menu", "Scouter", "Ecostats", "Chat", "Top Bar", "Converter Usage",
+			"Build menu", "Grid menu", "Order menu", "Scouter", "Ecostats", "Top Bar", "Converter Usage",
 			Spring.IsReplay() and "Replay buttons" or nil } or {} }
 end
 

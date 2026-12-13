@@ -38,7 +38,7 @@ function bars.balance(left, right)
 end
 
 -- Spectator HUD semantics: full vision, finished units valued in metal.
-function bars.collect(spring, definitions, fullView, mapSizeX, mapSizeZ)
+function bars.collect(spring, definitions, fullView, mapSizeX, mapSizeZ, comparePlayers)
 	if not fullView then return nil end
 	local sides, sideOf, teams = {}, {}, {}
 	local grid = {}
@@ -48,11 +48,12 @@ function bars.collect(spring, definitions, fullView, mapSizeX, mapSizeZ)
 		if id ~= gaia then
 			local _, _, _, _, _, ally = spring.GetTeamInfo(id, false)
 			if ally ~= nil then
-				local side = sideOf[ally]
+				local sideID = comparePlayers and id or ally
+				local side = sideOf[sideID]
 				if not side then
-					side = { id = ally, teamID = id, values = {}, known = {}, members = {} }
+					side = { id = sideID, teamID = id, values = {}, known = {}, members = {} }
 					for _, metric in ipairs(bars.metrics) do side.values[metric.key], side.known[metric.key] = 0, true end
-					sideOf[ally], sides[#sides + 1] = side, side
+					sideOf[sideID], sides[#sides + 1] = side, side
 				end
 				teams[id], side.members[#side.members + 1] = side, id
 			end
@@ -110,7 +111,7 @@ function bars.collect(spring, definitions, fullView, mapSizeX, mapSizeZ)
 		if winner and not tied then winner.values.mapControl = winner.values.mapControl + 1 end
 	end
 	local dominion = spring.GetModOptions and spring.GetModOptions().deathmode == "dominion"
-	if dominion then
+	if dominion and not comparePlayers then
 		for _, side in ipairs(sides) do
 			local captured = spring.GetGameRulesParam("dominion_ally_" .. side.id .. "_territoryCount")
 			if captured then side.values.mapControl = captured end

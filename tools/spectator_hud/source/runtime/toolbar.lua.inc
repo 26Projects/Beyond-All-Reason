@@ -1,4 +1,6 @@
-function S.controlRect()
+local control = { paint = {} }
+
+local function controlRect()
 	local width, height = Spring.GetViewGeometry()
 	local area = WG.topbar and WG.topbar.GetButtonsPosition and WG.topbar.GetButtonsPosition()
 	local scale = area and area[5] or Spring.GetConfigFloat("ui_scale", 1)
@@ -16,22 +18,24 @@ function S.controlRect()
 	return left + dx, bottom + dy, right + dx, top + dy
 end
 
-function S.overControl(x, y)
-	if not Spring.GetSpectatingState() or Spring.IsGUIHidden() then return false end
-	local left, bottom, right, top = S.controlRect()
-	return left and x >= left and x <= right and y >= bottom and y <= top
+function S.refreshControl()
+	S.controlDirty = nil
+	control.left = nil
+	if not Spring.GetSpectatingState() then return end
+	control.left, control.bottom, control.right, control.top = controlRect()
+	control.enabled = Spring.GetConfigInt(S.enabledKey, 1) == 1
 end
 
-function S.drawControl()
-	if not Spring.GetSpectatingState() then return end
-	local l, b, r, t = S.controlRect()
-	if not l then return end
+function S.overControl(x, y)
+	return control.left and x >= control.left and x <= control.right and y >= control.bottom and y <= control.top
+		and not Spring.IsGUIHidden() and not S.overMinimap(x, y)
+end
+
+local function paintControl(l, b, r, t, enabled, button)
 	local w, h = r - l, t - b
-	local enabled = Spring.GetConfigInt(S.enabledKey, 1) == 1
-	local draw = WG.FlowUI and WG.FlowUI.Draw
 	gl.Texture(false)
 	gl.Color(0.12, 0.14, 0.16, 0.95)
-	if draw and draw.Button then draw.Button(l, b, r, t) else gl.Rect(l, b, r, t) end
+	if button then button(l, b, r, t) else gl.Rect(l, b, r, t) end
 	local function box(x1, y1, x2, y2, red, green, blue)
 		gl.Color(red, green, blue, 1)
 		gl.Rect(l + x1 * w, b + y1 * h, l + x2 * w, b + y2 * h)
@@ -48,3 +52,16 @@ function S.drawControl()
 	gl.Color(1, 1, 1, 1)
 end
 
+
+function S.drawControl()
+	if not control.left then return end
+	local flow = WG.FlowUI
+	local button = flow and flow.Draw and flow.Draw.Button
+	S.cachedPaint(control.paint, "icon", paintControl, control.left, control.bottom, control.right, control.top,
+		control.enabled, button, flow and flow.vsx, flow and flow.vsy, flow and flow.scale,
+		flow and flow.buttonPadding, flow and flow.elementCorner, flow and flow.opacity)
+end
+
+function S.clearControlPaint()
+	S.deletePaintCache(control.paint)
+end

@@ -493,7 +493,8 @@ function widget:GetConfigData()
 		hidden = rowLayout.hidden, horizontalOffset = rowLayout.scroll.offset, windowWidths = windowWidths, windowHeights = windowHeights,
 		playerIdentityOptions = rowLayout.identityByMode, rosterNameModes = rowLayout.nameModes,
 		showResources = rowLayout.showResources, showValues = rowLayout.showValues, showFocus = rowLayout.showFocus,
-		gameID = Game.gameID, perspective = perspective, labs = labs, history = history, focusFrames = focusFrames }
+		gameID = Game.gameID, perspective = perspective, labs = labs, history = history, focusFrames = focusFrames,
+		powerMilestones = rowLayout.powerMilestones }
 end
 
 function widget:SetConfigData(data)
