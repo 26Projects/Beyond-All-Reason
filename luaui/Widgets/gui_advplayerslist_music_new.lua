@@ -51,6 +51,7 @@ Spring.CreateDir("music/custom/menu")
 ----------------------------------------------------------------------
 
 local showGUI = true
+local externalToolbar = false
 local warLowLevel = 1000
 local warHighLevel = 32500
 local warMeterResetTime = 40 -- seconds
@@ -93,6 +94,7 @@ local loadingTracks = {}
 
 local currentTrack
 local currentTrackDisplayName = ""
+local trackRevision = 0
 local currentTrackSwitchKey
 local nextMusicSwitchCheckFrame = 0
 local peaceTracksPlayCounter, warhighTracksPlayCounter, warlowTracksPlayCounter, interludeTracksPlayCounter, bossFightTracksPlayCounter, victoryTracksPlayCounter, defeatTracksPlayCounter, gameoverTracksPlayCounter, eventPeaceTracksPlayCounter, eventWarLowTracksPlayCounter, eventWarHighTracksPlayCounter
@@ -646,6 +648,7 @@ local function processTrackname(trackname)
 end
 
 local function updateCurrentTrackCache(track)
+	trackRevision = trackRevision + 1
 	if track and track ~= "" then
 		local displayName = processTrackname(track) or ""
 		currentTrackDisplayName = displayName
@@ -915,6 +918,20 @@ local function updatePosition(force)
 	end
 end
 
+local function togglePlayback()
+	playing = not playing
+	spSetConfigInt("music", playing and 1 or 0)
+	Spring.PauseSoundStream()
+	updateDrawing = true
+end
+
+local function nextTrack()
+	playing = true
+	spSetConfigInt("music", 1)
+	playInterlude = false
+	PlayNewTrack()
+end
+
 function widget:Initialize()
 	widgetHandler:RegisterGlobal("GadgetPlayMusicTrack", GadgetPlayMusicTrack)
 	isChangingTrack = false
@@ -929,12 +946,32 @@ function widget:Initialize()
 	WG.music = {}
 	---Where the music player panel sits, so a neighbour can stack against it.
 	---@return DockedPanelPosition|false position `false` once the widget has shut down.
+	WG.music.SetExternalToolbar = function(value)
+		externalToolbar = value == true
+		if externalToolbar then mouseover, draggingSlider = false, nil end
+	end
+	WG.music.GetPlaybackState = function()
+		return currentTrackDisplayName, playing, playedTime, totalTime, volume, maxMusicVolume, trackRevision
+	end
+	WG.music.TogglePlayback = togglePlayback
+	WG.music.NextTrack = nextTrack
+	WG.music.GetFaderPosition = getVolumePos
+	WG.music.SetFaderPosition = function(key, position)
+		if key == "musicvolume" then
+			WG.music.SetMusicVolume(mathCeil(getVolumeCoef(position) * 99))
+		elseif key == "volume" then
+			volume = mathCeil(getVolumeCoef(position) * 80)
+			spSetConfigInt("snd_volmaster", volume)
+			updateDrawing = true
+		end
+	end
+
 	WG.music.GetPosition = function()
 		if shutdown then
 			return false
 		end
 		updatePosition()
-		return { showGUI and top or bottom, left, bottom, right, widgetScale }
+		return { showGUI and not externalToolbar and top or bottom, left, bottom, right, widgetScale }
 	end
 	WG.music.GetMusicVolume = function()
 		return maxMusicVolume
@@ -1167,7 +1204,7 @@ local function getSliderValue(button, x)
 end
 
 function widget:MouseMove(x, y)
-	if showGUI and draggingSlider ~= nil then
+	if showGUI and not externalToolbar and draggingSlider ~= nil then
 		if draggingSlider == "musicvolume" then
 			maxMusicVolume = mathCeil(getVolumeCoef(getSliderValue(draggingSlider, x)) * 99)
 			spSetConfigInt("snd_volmusic", mathMin(99, maxMusicVolume)) -- It took us 2 and half year to realize that the engine is not saving value of a 100 because it's engine default, which is why we're maxing it at 99
@@ -1188,7 +1225,7 @@ local function mouseEvent(x, y, button, release)
 	if Spring.IsGUIHidden() then
 		return false
 	end
-	if not showGUI then
+	if not showGUI or externalToolbar then
 		return
 	end
 	if button == 1 then
@@ -1242,18 +1279,12 @@ local function mouseEvent(x, y, button, release)
 					buttons.playpause[4]
 				)
 			then
-				playing = not playing
-				spSetConfigInt("music", (playing and 1 or 0))
-				Spring.PauseSoundStream()
-				updateDrawing = true
+				togglePlayback()
 			elseif
 				buttons.next ~= nil
 				and math_isInRect(x, y, buttons.next[1], buttons.next[2], buttons.next[3], buttons.next[4])
 			then
-				playing = true
-				spSetConfigInt("music", (playing and 1 or 0))
-				playInterlude = false
-				PlayNewTrack()
+				nextTrack()
 			end
 			return true
 		end
@@ -1330,7 +1361,7 @@ end
 
 local prevShowTrackname = false
 function widget:DrawScreen()
-	if not showGUI then
+	if not showGUI or externalToolbar then
 		return
 	end
 	updatePosition()

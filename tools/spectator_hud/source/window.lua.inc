@@ -462,6 +462,15 @@ end
 
 S.windowShell = {}
 
+function S.windowShell.setOrientation(window, vertical, defaultWidth, defaultHeight)
+	window.orientationSizes[window.vertical and "vertical" or "horizontal"] = { width = window.width, height = window.height }
+	window.vertical = vertical
+	local saved = window.orientationSizes[vertical and "vertical" or "horizontal"]
+	window.width = saved and tonumber(saved.width) or defaultWidth
+	window.height = saved and tonumber(saved.height) or defaultHeight
+	window.offset = 0
+end
+
 function S.windowShell.avoidMinimap(left, bottom, right, top, viewportWidth, viewportHeight, offset, avoidanceBottom, allowMinimapOverlap)
 	if allowMinimapOverlap and not offset then return left, bottom, right, top end
 	local dx, dy = (offset or S.minimapOffset)(left, avoidanceBottom or bottom, right, top, viewportWidth, viewportHeight, allowMinimapOverlap)
@@ -514,6 +523,17 @@ function S.windowShell.drawFrame(window, draw, bodyBehindHeader)
 	S.windowShell.drawBackground(window, bodyBehindHeader)
 	S.windowShell.drawButton(window, draw, false)
 	S.windowShell.drawButton(window, draw, true)
+end
+
+function S.windowShell.drawOrientationToggle(draw, label, left, y, scale, vertical)
+	if draw and draw.Toggle then
+		local mouseX, mouseY = Spring.GetMouseState()
+		draw.Toggle(left, y - 7 * scale, left + 36 * scale, y + 7 * scale,
+			vertical, mouseX >= left and mouseX <= left + 36 * scale and math.abs(mouseY - y) <= 7 * scale)
+	elseif draw and draw.Button then
+		draw.Button(left, y - 9 * scale, left + 36 * scale, y + 9 * scale)
+		label(BAR.I18N(vertical and "ui.scouter.menu_on" or "ui.scouter.menu_off"), left + 18 * scale, y - 4 * scale, 9, "oc")
+	end
 end
 
 function S.windowShell.drawOpacity(window, scale, knobHeight)

@@ -39,10 +39,6 @@ function S.forward(name, ...)
 	end
 end
 
-function S.inPosition(position, x, y)
-	return position and x >= position[2] and x <= position[4] and y >= position[3] and y <= position[1]
-end
-
 function S.headerVisible(key)
 	local hud = WG.spectatorHUD
 	if not hud then return false end
@@ -145,7 +141,6 @@ function S.windowAt(x, y, useDrawnBounds)
 	for _, key in ipairs(S.mouseOrder) do
 		local child = S.visibleChild(key)
 		if child and child.IsAbove and isAbovePanel(child, key, x, y, useDrawnBounds) then return child, key end
-		if child and key == "camera" and WG.playertv and S.inPosition(WG.playertv.GetPosition(), x, y) then return child end
 	end
 end
 

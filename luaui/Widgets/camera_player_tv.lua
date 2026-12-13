@@ -1,4 +1,5 @@
 local widget = widget ---@type Widget
+local externalToolbar = false
 
 function widget:GetInfo()
 	return {
@@ -980,6 +981,7 @@ local function drawContent()
 end
 
 function widget:DrawScreen()
+	if externalToolbar then return end
 	if updateDrawing then
 		updateDrawing = false
 		refreshUiDrawing()
@@ -1119,7 +1121,7 @@ function widget:Initialize()
 	if isSpec and not fullview then
 		toggled2 = true
 	end
-	if WG.advplayerlist_api == nil then
+	if not isSpec and WG.advplayerlist_api == nil then
 		widgetHandler:RemoveWidget()
 		return
 	end
@@ -1145,6 +1147,39 @@ function widget:Initialize()
 
 	updatePosition()
 	WG.playertv = {}
+	WG.playertv.SetExternalToolbar = function(value)
+		externalToolbar = value == true
+		if externalToolbar and WG.guishader then
+			WG.guishader.RemoveDlist("playertv")
+		end
+		updateDrawing = true
+	end
+	WG.playertv.GetToolbarState = function()
+		if isSpec and WG.lockcamera and (not lockPlayerID or nextTrackingPlayerChange < os.clock()) then
+			lockPlayerID = WG.lockcamera.GetPlayerID()
+		end
+		local showTV = showTrackingButtons and not aiTeams[myTeamID]
+		local tracking = not not (toggled or lockPlayerID)
+		local tvLabel = not tracking and "ui.playerTV.playerTV"
+			or (nextTrackingPlayerChange - os.clock() > -1 and "ui.playerTV.cancelPlayerTV" or "ui.playerTV.cancelCamera")
+		return isSpec, toggled2, showTV, showTV and not tracking, tracking, tvLabel
+	end
+	WG.playertv.TogglePlayerView = function()
+		isSpec, fullview = spGetSpectatingState()
+		if isSpec then togglePlayerView() end
+	end
+	WG.playertv.TogglePlayerCamera = function()
+		isSpec, fullview = spGetSpectatingState()
+		if isSpec and showTrackingButtons and not aiTeams[myTeamID] then togglePlayerCamera() end
+	end
+	WG.playertv.TogglePlayerTV = function()
+		if spGetSpectatingState() then togglePlayerTV() end
+	end
+	WG.playertv.RestoreToolbarSettings = function(config)
+		widget:SetConfigData(config)
+		createCountdownLists()
+		updateDrawing = true
+	end
 	---Where the PlayerTV panel sits, so a neighbour can stack against it.
 	---@return DockedPanelPosition position
 	WG.playertv.GetPosition = function()
@@ -1173,6 +1208,7 @@ function widget:Initialize()
 end
 
 function widget:MousePress(mx, my, mb)
+	if externalToolbar then return false end
 	if isSpec or lockPlayerID then
 		-- player tv
 		if
@@ -1254,6 +1290,7 @@ function widget:ViewResize()
 end
 
 function widget:Shutdown()
+	WG.playertv = nil
 	for i = 1, #drawlistsCountdown do
 		gl.DeleteList(drawlistsCountdown[i])
 	end

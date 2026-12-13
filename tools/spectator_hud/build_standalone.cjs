@@ -14,7 +14,6 @@ const sourceFiles = [
 	"panels/roster/draw_and_input.lua.inc",
 	"panels/toolbar_readouts.lua.inc",
 	"panels/catch_up.lua.inc",
-	"panels/music.lua.inc",
 	"panels/music_window.lua.inc",
 	"panels/player_camera.lua.inc",
 	"panels/clear_markers.lua.inc",

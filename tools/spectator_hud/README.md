@@ -36,6 +36,12 @@ the assembled source.
 Run `/luaui reload` in BAR after installing the widget and enable
 **Scouter_Spectator** in the Widget Selector.
 
+Scouter's Music toolbar uses the playback and fader API in this branch's
+`luaui/Widgets/gui_advplayerslist_music_new.lua`. Run BAR with that game
+source to use the draggable toolbar. BAR builds with the older music API
+keep the native music controls and playback. Scouter saves the same per-resolution
+Music window geometry and leaves BAR's music preferences and playlists with BAR.
+
 When editing a panel, start in its `panels/` file. Chat and Unit Details keep
 Scouter's window and toolbar code in their respective `window.lua.inc` files.
 Use `window.lua.inc` at the root of `source/` for behavior shared by multiple
@@ -62,6 +68,37 @@ source and the rebuilt download together so the raw GitHub link stays current.
   installation and click **Import Layouts** in **Adjust UI**. Imported entries
   replace matching resolution entries. Other profiles are kept, and a profile
   for the current resolution is applied immediately.
+
+### Code compaction TODOs
+
+- [x] **Music** — Keep BAR's playlists and playback running behind Scouter's
+  toolbar. The native toolbar resumes when Scouter releases it.
+- [x] **Player-TV** — BAR owns tracking and camera settings. Scouter renders
+  Player View, Player Camera, and TV using the toolbar API in
+  `luaui/Widgets/camera_player_tv.lua`. Older BAR builds retain the native
+  Player-TV controls.
+- [x] **Catching Up** — BAR owns catch-up tracking and drawing. Scouter supplies
+  the placement, preserves the bottom-docked Team Armies fallback, and keeps
+  blur off. Older BAR builds keep their stock Catching Up window.
+- [x] **Vote interface** — BAR owns Team Resign and other vote state, drawing,
+  and buttons. Scouter supplies placement, dragging, and snapping, and keeps
+  blur off. Older BAR builds keep the stock Vote interface.
+- [ ] **Chat and Unit Details** — Larger code savings need additional API
+  coverage. Check whether the stock widgets can supply Chat input, history,
+  autocomplete, emoji, and unit-card content to Scouter's shell.
+
+- [ ] **Clear Map Markers** — Check whether Scouter can render its toolbar
+  button while BAR owns marker clearing and continuous clearing. The stock API
+  exposes the continuous state, so check which commands can be shared.
+- [ ] **Window adjustments** — Consolidate repeated Adjust UI button placement
+  and hit bounds. Start with the font, opacity, and bold controls shared by
+  Player Details and Team Armies. Keep their panel-specific buttons in place.
+- [x] **Orientation and saved sizes** — Player Details and Team Armies share
+  their orientation toggle drawing and per-mode size restore. They keep their
+  own size limits and existing saved layouts.
+- [x] **Built-in resolution layouts** — Share repeated settings across the
+  three presets. The expanded tables matched the previous presets field for
+  field, including window visibility and panel settings.
 
 ### Performance TODOs
 
@@ -151,6 +188,10 @@ where callback time moved. Overall FPS needs a matched replay comparison.
 
 #### 5. Follow up where it still feels slow — Codex
 
+- [ ] **Scouter off-state usage** — Investigate the Widget Selector reading of
+  0.5% CPU and 74k allocations with Scouter switched off via its toolbar icon.
+  Use Show data after the profiler settles to identify the remaining callbacks
+  and check how much work is needed for the icon and reactivation.
 - [x] **Mouse hit testing** — Reject pointer misses outside the last drawn roster,
   Chat, Player Details, Team Armies, Music, Events, and Replay Controls bounds. Keep a live hit test for controls and other panels.
 - [x] Compare fixed pointer checks in pregame and early match.

@@ -1,15 +1,17 @@
 local path = "tools/spectator_hud/standalone/gui_scouter_spectator.lua"
 
 describe("Scouter Catching Up window", function()
-	it("stays onscreen when Team Armies is docked at the bottom", function()
+	it("draws BAR catch-up progress onscreen and restores the native drawing path", function()
 		local file = assert(io.open(path, "rb"))
 		local source = file:read("*a")
 		file:close()
 		local shell = assert(source:match("(local function paintShellButton.-)S%.model ="))
 		local factory = assert(source:match("(S%.factories%.rejoin = .-return widget%s+end)"))
-		local frame, teamBottom, drawnBottom = 20, 2, nil
+		local frame, teamBottom, drawnBottom, draws, blurLists = 20, 2, nil, 0, 0
 		local function noop() end
+		local native = {}
 		local env = setmetatable({
+			widget = native,
 			S = {
 				factories = {},
 				minimap = { revision = 0 },
@@ -31,6 +33,12 @@ describe("Scouter Catching Up window", function()
 				IsGameOver = function() return false end,
 			},
 			WG = {
+				guishader = {
+					InsertDlist = function()
+						blurLists = blurLists + 1
+					end,
+					RemoveDlist = noop,
+				},
 				scouterTeamArmy = { GetPosition = function() return { 100, 0, teamBottom } end },
 				FlowUI = { Draw = { RectRound = noop, TexturedRectRound = noop } },
 				fonts = { getFont = function() return setmetatable({}, { __index = function() return noop end }) end },
@@ -38,27 +46,50 @@ describe("Scouter Catching Up window", function()
 			gl = setmetatable({
 				GetViewSizes = function() return 1920, 1080 end,
 				CreateList = function() return 1 end,
+				CallList = function()
+					draws = draws + 1
+				end,
 			}, { __index = function() return noop end }),
 		}, { __index = _G })
-		local code = shell .. factory
-		local chunk = loadstring and setfenv(assert(loadstring(code)), env) or assert(load(code, path, "t", env))
-		chunk()
-		local widget = {}
-		env.S.factories.rejoin(widget)
-		widget:Initialize()
+		local function loadWidget(code, filename)
+			local chunk = loadstring and setfenv(assert(loadstring(code)), env) or assert(load(code, filename, "t", env))
+			chunk()
+		end
+		local nativePath = "luaui/Widgets/gui_rejoinprogress.lua"
+		local nativeFile = assert(io.open(nativePath, "rb"))
+		local nativeSource = nativeFile:read("*a")
+		nativeFile:close()
+		loadWidget(nativeSource, nativePath)
+		loadWidget(shell .. factory, path)
+		local scouter = {}
+		env.S.factories.rejoin(scouter)
+		native:Initialize()
+		scouter:Initialize()
 
-		widget:GameProgress(1500)
-		widget:Update(1)
-		widget:DrawScreen()
+		native:GameProgress(1500)
+		native:Update(1)
+		assert.is_true(env.WG.rejoin.showingRejoining())
+		native:DrawScreen()
+		assert.equals(0, draws)
+		scouter:DrawScreen()
 		assert.is_true(drawnBottom > 0)
+		assert.equals(1, draws)
+		assert.equals(0, blurLists)
 
 		teamBottom = 800
-		widget:ViewResize()
-		widget:DrawScreen()
+		scouter:DrawScreen()
 		assert.equals(722, drawnBottom)
 
+		scouter:Shutdown()
+		native:DrawScreen()
+		assert.equals(3, draws)
+		assert.equals(1, blurLists)
+
+		scouter:Initialize()
 		frame = 1500
-		widget:Update(1)
+		native:Update(1)
+		scouter:DrawScreen()
+		assert.equals(3, draws)
 		assert.is_false(env.WG.rejoin.showingRejoining())
 	end)
 end)

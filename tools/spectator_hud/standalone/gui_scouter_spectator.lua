@@ -10,8 +10,8 @@ function widget:GetInfo()
 		author = "26Projects, Codex; BAR controls by their original authors", date = "December 2026",
 		license = "GNU GPL, v2 or later", layer = 0, enabled = false,
 		replaces = Spring.GetSpectatingState() and Spring.GetConfigInt(S.enabledKey, 1) == 1 and {
-			"Spectator HUD", "AdvPlayersList", "AdvPlayersList Game Info", "AdvPlayersList Unit Totals", "AdvPlayersList Music Player New",
-			"Player-TV", "Clearmapmarks button", "Info", "Build menu", "Grid menu", "Order menu", "Scouter", "Ecostats", "Chat", "Top Bar", "Converter Usage", "Rejoin progress", "Vote interface",
+			"Spectator HUD", "AdvPlayersList", "AdvPlayersList Game Info", "AdvPlayersList Unit Totals",
+			"Clearmapmarks button", "Info", "Build menu", "Grid menu", "Order menu", "Scouter", "Ecostats", "Chat", "Top Bar", "Converter Usage",
 			Spring.IsReplay() and "Replay buttons" or nil } or {} }
 end
 
@@ -479,6 +479,15 @@ end
 
 S.windowShell = {}
 
+function S.windowShell.setOrientation(window, vertical, defaultWidth, defaultHeight)
+	window.orientationSizes[window.vertical and "vertical" or "horizontal"] = { width = window.width, height = window.height }
+	window.vertical = vertical
+	local saved = window.orientationSizes[vertical and "vertical" or "horizontal"]
+	window.width = saved and tonumber(saved.width) or defaultWidth
+	window.height = saved and tonumber(saved.height) or defaultHeight
+	window.offset = 0
+end
+
 function S.windowShell.avoidMinimap(left, bottom, right, top, viewportWidth, viewportHeight, offset, avoidanceBottom, allowMinimapOverlap)
 	if allowMinimapOverlap and not offset then return left, bottom, right, top end
 	local dx, dy = (offset or S.minimapOffset)(left, avoidanceBottom or bottom, right, top, viewportWidth, viewportHeight, allowMinimapOverlap)
@@ -531,6 +540,17 @@ function S.windowShell.drawFrame(window, draw, bodyBehindHeader)
 	S.windowShell.drawBackground(window, bodyBehindHeader)
 	S.windowShell.drawButton(window, draw, false)
 	S.windowShell.drawButton(window, draw, true)
+end
+
+function S.windowShell.drawOrientationToggle(draw, label, left, y, scale, vertical)
+	if draw and draw.Toggle then
+		local mouseX, mouseY = Spring.GetMouseState()
+		draw.Toggle(left, y - 7 * scale, left + 36 * scale, y + 7 * scale,
+			vertical, mouseX >= left and mouseX <= left + 36 * scale and math.abs(mouseY - y) <= 7 * scale)
+	elseif draw and draw.Button then
+		draw.Button(left, y - 9 * scale, left + 36 * scale, y + 9 * scale)
+		label(BAR.I18N(vertical and "ui.scouter.menu_on" or "ui.scouter.menu_off"), left + 18 * scale, y - 4 * scale, 9, "oc")
+	end
 end
 
 function S.windowShell.drawOpacity(window, scale, knobHeight)
@@ -2728,1103 +2748,74 @@ S.factories.totals = function(widget)
 	end
 end
 
-S.privateGlobals.rejoin = {  }
-S.clearGlobals.rejoin = function()
-
-end
-
--- Bundled BAR component: gui_rejoinprogress.lua
 S.factories.rejoin = function(widget)
+	local backend
 
-function widget:GetInfo()
-	return {
-		name = "Rejoin progress",
-		desc = "",
-		author = "Floris",
-		date = "April, 2023",
-		license = "GNU GPL, v2 or later",
-		layer = 9999,
-		enabled = true,
-	}
-end
-
--- Localized functions for performance
-local mathFloor = math.floor
-
--- Localized Spring API for performance
-local spGetGameFrame = Spring.GetGameFrame
-
-local showRejoinUI = false
-local CATCH_UP_THRESHOLD = 11 * Game.gameSpeed -- only show the window if behind this much
-local UPDATE_RATE_F = 5 -- frames
-local UPDATE_RATE_S = UPDATE_RATE_F / Game.gameSpeed
-local t = UPDATE_RATE_S
-
-local ui_scale = tonumber(Spring.GetConfigFloat("ui_scale", 1) or 1)
-local vsx, vsy = gl.GetViewSizes()
-local widgetScale = 1
-local noiseBackgroundTexture = ":g:LuaUI/Images/rgbnoise.png"
-local stripesTexture = "LuaUI/Images/stripes.png"
-local barGlowCenterTexture = ":l:LuaUI/Images/barglow-center.png"
-local barGlowEdgeTexture = ":l:LuaUI/Images/barglow-edge.png"
-local rejoinArea = {}
-local gameStarted = (spGetGameFrame() > 0)
-local isReplay = Spring.IsReplay()
-local RectRound, TexturedRectRound, UiElement, font2
-local dlistRejoinStatic, serverFrame
-local posY = 0.22
-local width, height
-local currentCatchup = 0
-local barHeight, barWidth, edgeWidth, addedSize, glowSize, fontsize, stripesTexScale
-
--- Reused tables to avoid per-update allocations while rebuilding display lists.
-local barArea = { 0, 0, 0, 0 }
-local colorBlack03 = { 0, 0, 0, 0.03 }
-local colorDark20 = { 0.15, 0.15, 0.15, 0.2 }
-local colorLight16 = { 0.8, 0.8, 0.8, 0.16 }
-local colorWhite0 = { 1, 1, 1, 0 }
-local colorWhite007 = { 1, 1, 1, 0.07 }
-local colorWhite01 = { 1, 1, 1, 0.1 }
-local colorWhite013 = { 1, 1, 1, 0.13 }
-local colorZero0 = { 0, 0, 0, 0 }
-local colorGreenDark = { 0, 0.55, 0, 1 }
-local colorGreenBright = { 0, 1, 0, 1 }
-
-local catchingUpText = BAR.I18N("ui.rejoin.catchingUp")
-local lastGameTimeText = nil
-local cachedTitleText = nil
-
-local function deleteStaticDList()
-	if dlistRejoinStatic ~= nil then
-		gl.DeleteList(dlistRejoinStatic)
-		dlistRejoinStatic = nil
+	local function placeProgress(viewWidth, viewHeight, width, height, uiScale)
+		local panel = WG.scouterTeamArmy and WG.scouterTeamArmy.GetPosition()
+		local defaultTop = viewHeight - 8 * uiScale
+		local top = panel and panel[3] - 30 or defaultTop
+		if top < height or top > viewHeight then top = defaultTop end
+		local center = math.floor(viewWidth * 0.5)
+		local halfWidth, halfHeight = math.floor(width * 0.5), math.floor(height * 0.5)
+		local left, bottom, right, placedTop = S.windowShell.avoidMinimap(center - halfWidth, top - 2 * halfHeight,
+			center + halfWidth, top, viewWidth, viewHeight)
+		if not left then return end
+		S.recordWindow(widget, left, bottom, right, placedTop)
+		return left, bottom, right, placedTop
 	end
-end
 
-local function RectQuad(px, py, sx, sy, offset)
-	gl.TexCoord(offset, 1 - offset)
-	gl.Vertex(px, py, 0)
-	gl.TexCoord(1 - offset, 1 - offset)
-	gl.Vertex(sx, py, 0)
-	gl.TexCoord(1 - offset, offset)
-	gl.Vertex(sx, sy, 0)
-	gl.TexCoord(offset, offset)
-	gl.Vertex(px, sy, 0)
-end
-local function DrawRect(px, py, sx, sy, zoom)
-	gl.BeginEnd(GL.QUADS, RectQuad, px, py, sx, sy, zoom)
-end
-
-local function buildStaticRejoin()
-	local area = rejoinArea
-
-	deleteStaticDList()
-	dlistRejoinStatic = gl.CreateList(function()
-		UiElement(area[1], area[2], area[3], area[4], 1, 1, 1, 1)
-
-		RectRound(
-			barArea[1] - addedSize - edgeWidth,
-			barArea[2] - addedSize - edgeWidth,
-			barArea[3] + addedSize + edgeWidth,
-			barArea[4] + addedSize + edgeWidth,
-			barHeight * 0.33,
-			1,
-			1,
-			1,
-			1,
-			colorBlack03,
-			colorBlack03
-		)
-		RectRound(
-			barArea[1] - addedSize,
-			barArea[2] - addedSize,
-			barArea[3] + addedSize,
-			barArea[4] + addedSize,
-			barHeight * 0.33,
-			1,
-			1,
-			1,
-			1,
-			colorDark20,
-			colorLight16
-		)
-
-		gl.Texture(noiseBackgroundTexture)
-		gl.Color(1, 1, 1, 0.12)
-		TexturedRectRound(
-			barArea[1] - addedSize - edgeWidth,
-			barArea[2] - addedSize - edgeWidth,
-			barArea[3] + addedSize + edgeWidth,
-			barArea[4] + addedSize + edgeWidth,
-			barHeight * 0.33,
-			barWidth * 0.6,
-			0
-		)
-		gl.Texture(false)
-
-		gl.Blending(GL.SRC_ALPHA, GL.ONE)
-		RectRound(
-			barArea[1] - addedSize,
-			barArea[2] + addedSize,
-			barArea[3] + addedSize,
-			barArea[4] + addedSize,
-			barHeight * 0.33,
-			1,
-			1,
-			0,
-			0,
-			colorWhite0,
-			colorWhite007
-		)
-		RectRound(
-			barArea[1] - addedSize,
-			barArea[2] - addedSize,
-			barArea[3] + addedSize,
-			barArea[2] + addedSize + addedSize + addedSize,
-			barHeight * 0.2,
-			0,
-			0,
-			1,
-			1,
-			colorWhite01,
-			colorWhite0
-		)
-		gl.Blending(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA)
-		gl.Color(1, 1, 1, 1)
-	end)
-end
-
-local function updateGeometry()
-	local area = rejoinArea
-	local barHeightPadding = 1 + mathFloor(vsy * 0.007)
-	barHeight = mathFloor((height * widgetScale / 7.5) + 0.5)
-	barArea[1] = area[1] + barHeightPadding
-	barArea[2] = area[2] + barHeightPadding
-	barArea[3] = area[3] - barHeightPadding
-	barArea[4] = area[2] + barHeight + barHeightPadding
-	barWidth = barArea[3] - barArea[1]
-	edgeWidth = math.max(1, mathFloor(vsy / 1100))
-	addedSize = mathFloor(((barArea[4] - barArea[2]) * 0.15) + 0.5)
-	glowSize = barHeight * 6
-	fontsize = mathFloor(height * 0.34)
-	stripesTexScale = barWidth * 0.22
-end
-
-local function updateRejoinText()
-	local mins = mathFloor(serverFrame / 30 / 60)
-	local secs = mathFloor(((serverFrame / 30 / 60) - mins) * 60)
-	local gametime = mins .. ":" .. (secs < 10 and "0" .. secs or secs)
-	if gametime ~= lastGameTimeText then
-		lastGameTimeText = gametime
-		cachedTitleText = "\255\225\255\225" .. catchingUpText .. " \255\166\166\166" .. gametime
-	end
-end
-
-local function updateRejoinState()
-	if showRejoinUI and serverFrame then
-		currentCatchup = spGetGameFrame() / serverFrame
-		updateRejoinText()
-	end
-end
-
-local function drawRejoinDynamic()
-	local valueWidth = currentCatchup * barWidth
-
-	gl.Color(0, 1, 0, 1)
-	RectRound(
-		barArea[1],
-		barArea[2],
-		barArea[1] + valueWidth,
-		barArea[4],
-		barHeight * 0.2,
-		1,
-		1,
-		1,
-		1,
-		colorGreenDark,
-		colorGreenBright
-	)
-
-	gl.Texture(stripesTexture)
-	gl.Color(1, 1, 1, 0.16)
-	TexturedRectRound(
-		barArea[1],
-		barArea[2],
-		barArea[1] + valueWidth,
-		barArea[4],
-		barHeight * 0.2,
-		1,
-		1,
-		1,
-		1,
-		stripesTexScale,
-		-os.clock() * 0.06
-	)
-
-	gl.Texture(noiseBackgroundTexture)
-	gl.Color(1, 1, 1, 0.07)
-	TexturedRectRound(barArea[1], barArea[2], barArea[1] + valueWidth, barArea[4], barHeight * 0.2, barWidth * 0.6, 0)
-	gl.Texture(false)
-
-	gl.Blending(GL.SRC_ALPHA, GL.ONE)
-	RectRound(
-		barArea[1],
-		barArea[4] - ((barArea[4] - barArea[2]) / 1.5),
-		barArea[1] + valueWidth,
-		barArea[4],
-		barHeight * 0.2,
-		1,
-		1,
-		1,
-		1,
-		colorZero0,
-		colorWhite013
-	)
-	RectRound(
-		barArea[1],
-		barArea[2],
-		barArea[1] + valueWidth,
-		barArea[2] + ((barArea[4] - barArea[2]) / 2),
-		barHeight * 0.2,
-		1,
-		1,
-		1,
-		1,
-		colorWhite013,
-		colorZero0
-	)
-
-	gl.Color(0, 1, 0, 0.08)
-	gl.Texture(barGlowCenterTexture)
-	DrawRect(barArea[1], barArea[2] - glowSize, barArea[1] + valueWidth, barArea[4] + glowSize, 0.008)
-	gl.Texture(barGlowEdgeTexture)
-	DrawRect(barArea[1] - (glowSize * 2), barArea[2] - glowSize, barArea[1], barArea[4] + glowSize, 0.008)
-	DrawRect(
-		(barArea[1] + valueWidth) + (glowSize * 2),
-		barArea[2] - glowSize,
-		barArea[1] + valueWidth,
-		barArea[4] + glowSize,
-		0.008
-	)
-	gl.Texture(false)
-	gl.Blending(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA)
-	gl.Color(1, 1, 1, 1)
-
-	font2:Begin()
-	font2:SetTextColor(0.92, 0.92, 0.92, 1)
-	font2:SetOutlineColor(0, 0, 0, 1)
-	font2:Print(
-		cachedTitleText,
-		rejoinArea[1] + ((rejoinArea[3] - rejoinArea[1]) / 2),
-		rejoinArea[2] + barHeight * 2 + (fontsize * 0.89),
-		fontsize,
-		"cor"
-	)
-	font2:End()
-end
-
-function widget:Update(dt)
-	-- rejoin
-	if not isReplay and serverFrame then
-		t = t - dt
-		if t <= 0 then
-			t = t + UPDATE_RATE_S
-
-			if Spring.IsGameOver() then -- not sure if widget:GameOver() even works so I do this here as well
-				widget._handler:RemoveWidget()
-				return
-			end
-
-			local speedFactor, _, isPaused = Spring.GetGameSpeed()
-
-			-- update/estimate serverFrame (because widget:GameProgress(n) only happens every 150 frames)
-			if gameStarted and not isPaused then
-				serverFrame = serverFrame + (speedFactor * UPDATE_RATE_F)
-			end
-
-			local framesLeft = serverFrame - spGetGameFrame()
-			if framesLeft > CATCH_UP_THRESHOLD then
-				if not showRejoinUI then
-					showRejoinUI = true
-					buildStaticRejoin()
-				end
-				updateRejoinState()
-			elseif showRejoinUI then
-				showRejoinUI = false
-				deleteStaticDList()
-			end
+	local function connectBackend()
+		local rejoin = WG.rejoin
+		if rejoin == backend then return end
+		backend = nil
+		if rejoin and rejoin.SetPlacementProvider and rejoin.DrawAtExternalPlacement then
+			backend = rejoin
+			backend.SetPlacementProvider(placeProgress)
 		end
 	end
-end
 
-function widget:DrawScreen()
-	if showRejoinUI and self.minimapRevision ~= S.minimap.revision then self:ViewResize() end
-	if not self.minimapBlocked and dlistRejoinStatic and showRejoinUI then
-		S.recordWindow(self, rejoinArea[1], rejoinArea[2], rejoinArea[3], rejoinArea[4])
-		gl.Scissor(math.floor(rejoinArea[1]), math.floor(rejoinArea[2]), math.floor(rejoinArea[3] - rejoinArea[1]), math.floor(rejoinArea[4] - rejoinArea[2]))
-		gl.CallList(dlistRejoinStatic)
-		drawRejoinDynamic()
-		gl.Scissor(false)
+	widget.Initialize = connectBackend
+	widget.Update = connectBackend
+
+	function widget:DrawScreen()
+		if backend then backend.DrawAtExternalPlacement() end
 	end
-end
 
-function widget:ViewResize()
-	vsx, vsy = gl.GetViewSizes()
-	ui_scale = Spring.GetConfigFloat("ui_scale", 1)
-	width = mathFloor(vsy * 0.23)
-	height = mathFloor(vsy * 0.046)
-	widgetScale = (vsy / height) * 0.0425
-	widgetScale = widgetScale * ui_scale
-
-	RectRound = WG.FlowUI.Draw.RectRound
-	TexturedRectRound = WG.FlowUI.Draw.TexturedRectRound
-	UiElement = WG.FlowUI.Draw.Element
-
-	font2 = WG.fonts.getFont(2)
-
-	local panel = WG.scouterTeamArmy and WG.scouterTeamArmy.GetPosition()
-	local defaultTop = vsy - 8 * ui_scale
-	local catchupTop = panel and panel[3] - 30 or defaultTop
-	if catchupTop < height or catchupTop > vsy then catchupTop = defaultTop end
-	rejoinArea = {
-		mathFloor(0.5 * vsx) - mathFloor(width * 0.5),
-		(catchupTop - mathFloor(height * 0.5)) - mathFloor(height * 0.5),
-		mathFloor(0.5 * vsx) + mathFloor(width * 0.5),
-		(catchupTop - mathFloor(height * 0.5)) + mathFloor(height * 0.5),
-	}
-	self.minimapRevision = S.minimap.revision
-	local left, bottom, right, top = S.windowShell.avoidMinimap(rejoinArea[1], rejoinArea[2], rejoinArea[3], rejoinArea[4], vsx, vsy)
-	self.minimapBlocked = not left
-	if left then rejoinArea[1], rejoinArea[2], rejoinArea[3], rejoinArea[4] = left, bottom, right, top end
-	updateGeometry()
-	deleteStaticDList()
-
-	if showRejoinUI and serverFrame then
-		buildStaticRejoin()
-		updateRejoinState()
+	function widget:Shutdown()
+		if backend and WG.rejoin == backend then backend.SetPlacementProvider(nil) end
+		backend = nil
 	end
+
+	return widget
 end
 
--- used for rejoin progress functionality
-function widget:GameProgress(n) -- happens every 150 frames
-	serverFrame = n
-end
-
-function widget:GameOver()
-	widget._handler:RemoveWidget()
-end
-
-function widget:GameStart()
-	gameStarted = true
-end
-
-function widget:RecvLuaMsg(msg, playerID)
-	if not serverFrame and msg:sub(1, 12) == "ServerFrame" then
-		serverFrame = tonumber(msg:sub(13))
-	end
-end
-
-function widget:Initialize()
-	widget:ViewResize()
-	WG.rejoin = {}
-	WG.rejoin.showingRejoining = function()
-		return showRejoinUI
-	end
-end
-
-function widget:Shutdown()
-	deleteStaticDList()
-	WG.rejoin = nil
-end
-
-return widget
-end
-
-S.privateGlobals.music = { "__spectator_music_GadgetPlayMusicTrack", "__spectator_music_PlayNewTrack", "__spectator_music_appliedSpectatorThresholds", "__spectator_music_gameOverState", "__spectator_music_interludeTracks", "__spectator_music_prevMouseover", "__spectator_music_raptorTracks", "__spectator_music_scavTracks", "__spectator_music_showTrackname", "__spectator_music_uiBgTex", "__spectator_music_uiTex", "__spectator_music_victoryConditionAllyID" }
-S.clearGlobals.music = function()
-	__spectator_music_GadgetPlayMusicTrack = nil
-	__spectator_music_PlayNewTrack = nil
-	__spectator_music_appliedSpectatorThresholds = nil
-	__spectator_music_gameOverState = nil
-	__spectator_music_interludeTracks = nil
-	__spectator_music_prevMouseover = nil
-	__spectator_music_raptorTracks = nil
-	__spectator_music_scavTracks = nil
-	__spectator_music_showTrackname = nil
-	__spectator_music_uiBgTex = nil
-	__spectator_music_uiTex = nil
-	__spectator_music_victoryConditionAllyID = nil
-end
-
--- Bundled BAR component: gui_advplayerslist_music_new.lua
 S.factories.music = function(widget)
-
-function widget:GetInfo()
-	return {
-		name = "AdvPlayersList Music Player New",
-		desc = "Plays music and offers volume controls",
-		author = "Damgam",
-		date = "2021",
-		license = "GNU GPL, v2 or later",
-		layer = -12,
-		enabled = true,
-	}
-end
-
--- Localized functions for performance
-local mathCeil = math.ceil
-local mathFloor = math.floor
-local mathMax = math.max
-local mathMin = math.min
-local mathRandom = math.random
-
--- Localized Spring API for performance
-local spGetGameFrame = Spring.GetGameFrame
-local spGetMouseState = Spring.GetMouseState
-local spGetViewGeometry = Spring.GetViewGeometry
-local spGetSpectatingState = Spring.GetSpectatingState
-local spGetConfigInt = Spring.GetConfigInt
-local spSetConfigInt = Spring.SetConfigInt
-local spGetGameRulesParam = Spring.GetGameRulesParam
-local spGetTimer = Spring.GetTimer
-local spDiffTimers = Spring.DiffTimers
-local spSetSoundStreamVolume = Spring.SetSoundStreamVolume
-
-local gameType = BAR.Utilities.Gametype
-local isRaptors = gameType.IsRaptors()
-local isScavengers = gameType.IsScavengers()
-
-
-----------------------------------------------------------------------
--- CONFIG
-----------------------------------------------------------------------
-
-local showGUI = true
-local warLowLevel = 1000
-local warHighLevel = 32500
-local warMeterResetTime = 40 -- seconds
-local interruptionMinimumTime = 20 -- seconds
-local interruptionMaximumTime = 60 -- seconds
-local songsSinceEvent = 5 -- start with higher number so event track can be played first
-
-----------------------------------------------------------------------
-----------------------------------------------------------------------
-
-local function applySpectatorThresholds()
-	warLowLevel = warLowLevel * 1.5
-	warHighLevel = warHighLevel * 1.5
-	__spectator_music_appliedSpectatorThresholds = true
-end
-
-if spGetSpectatingState() or Spring.IsReplay() then
-	__spectator_music_victoryConditionAllyID = 999
-else
-	__spectator_music_victoryConditionAllyID = Spring.GetLocalAllyTeamID()
-end
-
-math.randomseed(os.clock())
-
-local peaceTracks = {}
-local warhighTracks = {}
-local warlowTracks = {}
-local victoryTracks = {}
-local defeatTracks = {}
-local gameoverTracks = {}
-local bossFightTracks = {}
-local bonusTracks = {}
-
-local eventPeaceTracks = {}
-local eventWarLowTracks = {}
-local eventWarHighTracks = {}
-
-local menuTracks = {}
-local loadingTracks = {}
-
-local currentTrack
-local currentTrackDisplayName = ""
-local trackText = {}
-local trackScrollStarted = 0
-local currentTrackSwitchKey
-local nextMusicSwitchCheckFrame = 0
-local peaceTracksPlayCounter, warhighTracksPlayCounter, warlowTracksPlayCounter, interludeTracksPlayCounter, bossFightTracksPlayCounter, victoryTracksPlayCounter, defeatTracksPlayCounter, gameoverTracksPlayCounter, eventPeaceTracksPlayCounter, eventWarLowTracksPlayCounter, eventWarHighTracksPlayCounter
-local fadeOutSkipTrack = false
-local interruptionEnabled
-local useSoundtrackFades
-local deviceLostSafetyCheck = 0
-local interruptionTime = mathRandom(interruptionMinimumTime, interruptionMaximumTime)
-local gameFrame = 0
-local serverFrame = 0
-local bossHasSpawned = false
-local playInterlude = false
-local isChangingTrack = false
-local lastTrackAttemptTime = spGetTimer()
-
-local function ReloadMusicPlaylists()
-	-----------------------------------SETTINGS---------------------------------------
-
-	interruptionEnabled = Spring.GetConfigInt("UseSoundtrackInterruption", 1) == 1
-	useSoundtrackFades = Spring.GetConfigInt("UseSoundtrackFades", 1) == 1
-	local newSoundtrackEnabled = Spring.GetConfigInt("UseSoundtrackNew", 1) == 1
-	local customSoundtrackEnabled = Spring.GetConfigInt("UseSoundtrackCustom", 1) == 1
-
-	if Spring.GetConfigInt("UseSoundtrackNew", 1) == 0 and Spring.GetConfigInt("UseSoundtrackOld", 0) == 1 then
-		Spring.SetConfigInt("UseSoundtrackNew", 1)
-		Spring.SetConfigInt("UseSoundtrackOld", 0)
-	end
-
-	deviceLostSafetyCheck = 0
-	---------------------------------COLLECT MUSIC------------------------------------
-
-	local allowedExtensions = "{*.ogg,*.mp3}"
-	-- New Soundtrack List
-	local musicDirNew = "music/original"
-	local peaceTracksNew = VFS.DirList(musicDirNew .. "/peace", allowedExtensions)
-	local warhighTracksNew = VFS.DirList(musicDirNew .. "/warhigh", allowedExtensions)
-	local warlowTracksNew = VFS.DirList(musicDirNew .. "/warlow", allowedExtensions)
-	local interludeTracksNew = VFS.DirList(musicDirNew .. "/interludes", allowedExtensions)
-	local victoryTracksNew = VFS.DirList(musicDirNew .. "/victory", allowedExtensions)
-	local defeatTracksNew = VFS.DirList(musicDirNew .. "/defeat", allowedExtensions)
-	local gameoverTracksNew = VFS.DirList(musicDirNew .. "/gameover", allowedExtensions)
-	local menuTracksNew = VFS.DirList(musicDirNew .. "/menu", allowedExtensions)
-	local loadingTracksNew = VFS.DirList(musicDirNew .. "/loading", allowedExtensions)
-	local bossFightTracksNew = {}
-	bonusTracks = {}
-	__spectator_music_scavTracks = {}
-	__spectator_music_raptorTracks = {}
-
-	-- Custom Soundtrack List
-	local musicDirCustom = "music/custom"
-	local peaceTracksCustom = VFS.DirList(musicDirCustom .. "/peace", allowedExtensions)
-	local warhighTracksCustom = VFS.DirList(musicDirCustom .. "/warhigh", allowedExtensions)
-	local warlowTracksCustom = VFS.DirList(musicDirCustom .. "/warlow", allowedExtensions)
-	local warTracksCustom = VFS.DirList(musicDirCustom .. "/war", allowedExtensions)
-	local interludeTracksCustom = VFS.DirList(musicDirCustom .. "/interludes", allowedExtensions)
-	local victoryTracksCustom = VFS.DirList(musicDirCustom .. "/victory", allowedExtensions)
-	local defeatTracksCustom = VFS.DirList(musicDirCustom .. "/defeat", allowedExtensions)
-	local gameoverTracksCustom = VFS.DirList(musicDirCustom .. "/gameover", allowedExtensions)
-	local menuTracksCustom = VFS.DirList(musicDirCustom .. "/menu", allowedExtensions)
-	local loadingTracksCustom = VFS.DirList(musicDirCustom .. "/loading", allowedExtensions)
-	local bossFightTracksCustom = VFS.DirList(musicDirCustom .. "/bossfight", allowedExtensions)
-
-	-- Events
-	eventPeaceTracks = {}
-	eventWarLowTracks = {}
-	eventWarHighTracks = {}
-
-	peaceTracks = {}
-	warhighTracks = {}
-	warlowTracks = {}
-	victoryTracks = {}
-	defeatTracks = {}
-	gameoverTracks = {}
-	bossFightTracks = {}
-	menuTracks = {}
-	loadingTracks = {}
-	__spectator_music_interludeTracks = {}
-
-	if newSoundtrackEnabled then
-		-- Raptors --------------------------------------------------------------------------------------------------------------------
-		if BAR.Utilities.Gametype.IsRaptors() then
-			table.append(eventPeaceTracks, VFS.DirList(musicDirNew .. "/events/raptors/peace", allowedExtensions))
-			table.append(eventWarLowTracks, VFS.DirList(musicDirNew .. "/events/raptors/warlow", allowedExtensions))
-			table.append(eventWarHighTracks, VFS.DirList(musicDirNew .. "/events/raptors/warhigh", allowedExtensions))
-			table.append(__spectator_music_interludeTracks, VFS.DirList(musicDirNew .. "/events/raptors/interludes", allowedExtensions))
-			table.append(bossFightTracks, VFS.DirList(musicDirNew .. "/events/raptors/bossfight", allowedExtensions))
-		elseif Spring.GetConfigInt("UseSoundtrackRaptors", 0) == 1 then
-			table.append(peaceTracksNew, VFS.DirList(musicDirNew .. "/events/raptors/peace", allowedExtensions))
-			table.append(warlowTracksNew, VFS.DirList(musicDirNew .. "/events/raptors/warlow", allowedExtensions))
-			table.append(warhighTracksNew, VFS.DirList(musicDirNew .. "/events/raptors/warhigh", allowedExtensions))
-			table.append(__spectator_music_interludeTracks, VFS.DirList(musicDirNew .. "/events/raptors/interludes", allowedExtensions))
-		end
-		table.append(__spectator_music_raptorTracks, VFS.DirList(musicDirNew .. "/events/raptors/loading", allowedExtensions))
-		table.append(__spectator_music_raptorTracks, VFS.DirList(musicDirNew .. "/events/raptors/peace", allowedExtensions))
-		table.append(__spectator_music_raptorTracks, VFS.DirList(musicDirNew .. "/events/raptors/warlow", allowedExtensions))
-		table.append(__spectator_music_raptorTracks, VFS.DirList(musicDirNew .. "/events/raptors/warhigh", allowedExtensions))
-		table.append(__spectator_music_raptorTracks, VFS.DirList(musicDirNew .. "/events/raptors/interludes", allowedExtensions))
-		table.append(__spectator_music_raptorTracks, VFS.DirList(musicDirNew .. "/events/raptors/bossfight", allowedExtensions))
-
-		-- Scavengers --------------------------------------------------------------------------------------------------------------------
-		if BAR.Utilities.Gametype.IsScavengers() then
-			table.append(eventPeaceTracks, VFS.DirList(musicDirNew .. "/events/scavengers/peace", allowedExtensions))
-			table.append(eventWarLowTracks, VFS.DirList(musicDirNew .. "/events/scavengers/warlow", allowedExtensions))
-			table.append(
-				eventWarHighTracks,
-				VFS.DirList(musicDirNew .. "/events/scavengers/warhigh", allowedExtensions)
-			)
-			table.append(
-				__spectator_music_interludeTracks,
-				VFS.DirList(musicDirNew .. "/events/scavengers/interludes", allowedExtensions)
-			)
-			table.append(bossFightTracks, VFS.DirList(musicDirNew .. "/events/scavengers/bossfight", allowedExtensions))
-		elseif Spring.GetConfigInt("UseSoundtrackScavengers", 0) == 1 then
-			table.append(peaceTracksNew, VFS.DirList(musicDirNew .. "/events/scavengers/peace", allowedExtensions))
-			table.append(warlowTracksNew, VFS.DirList(musicDirNew .. "/events/scavengers/warlow", allowedExtensions))
-			table.append(warhighTracksNew, VFS.DirList(musicDirNew .. "/events/scavengers/warhigh", allowedExtensions))
-			table.append(
-				__spectator_music_interludeTracks,
-				VFS.DirList(musicDirNew .. "/events/scavengers/interludes", allowedExtensions)
-			)
-		end
-		table.append(__spectator_music_scavTracks, VFS.DirList(musicDirNew .. "/events/scavengers/loading", allowedExtensions))
-		table.append(__spectator_music_scavTracks, VFS.DirList(musicDirNew .. "/events/scavengers/peace", allowedExtensions))
-		table.append(__spectator_music_scavTracks, VFS.DirList(musicDirNew .. "/events/scavengers/warlow", allowedExtensions))
-		table.append(__spectator_music_scavTracks, VFS.DirList(musicDirNew .. "/events/scavengers/warhigh", allowedExtensions))
-		table.append(__spectator_music_scavTracks, VFS.DirList(musicDirNew .. "/events/scavengers/interludes", allowedExtensions))
-		table.append(__spectator_music_scavTracks, VFS.DirList(musicDirNew .. "/events/scavengers/bossfight", allowedExtensions))
-
-		-- April Fools --------------------------------------------------------------------------------------------------------------------
-		if
-			BAR.Utilities.Gametype.GetCurrentHolidays().aprilfools
-			and Spring.GetConfigInt("UseSoundtrackAprilFools", 1) == 1
-		then
-			table.append(eventPeaceTracks, VFS.DirList(musicDirNew .. "/events/aprilfools/peace", allowedExtensions))
-			table.append(eventWarLowTracks, VFS.DirList(musicDirNew .. "/events/aprilfools/war", allowedExtensions))
-			table.append(eventWarHighTracks, VFS.DirList(musicDirNew .. "/events/aprilfools/war", allowedExtensions))
-			table.append(eventWarLowTracks, VFS.DirList(musicDirNew .. "/events/aprilfools/warlow", allowedExtensions))
-			table.append(
-				eventWarHighTracks,
-				VFS.DirList(musicDirNew .. "/events/aprilfools/warhigh", allowedExtensions)
-			)
-			table.append(
-				__spectator_music_interludeTracks,
-				VFS.DirList(musicDirNew .. "/events/aprilfools/interludes", allowedExtensions)
-			)
-		elseif
-			not BAR.Utilities.Gametype.GetCurrentHolidays().aprilfools
-			and Spring.GetConfigInt("UseSoundtrackAprilFoolsPostEvent", 0) == 1
-		then
-			table.append(peaceTracksNew, VFS.DirList(musicDirNew .. "/events/aprilfools/peace", allowedExtensions))
-			table.append(warlowTracksNew, VFS.DirList(musicDirNew .. "/events/aprilfools/war", allowedExtensions))
-			table.append(warhighTracksNew, VFS.DirList(musicDirNew .. "/events/aprilfools/war", allowedExtensions))
-			table.append(warlowTracksNew, VFS.DirList(musicDirNew .. "/events/aprilfools/warlow", allowedExtensions))
-			table.append(warhighTracksNew, VFS.DirList(musicDirNew .. "/events/aprilfools/warhigh", allowedExtensions))
-			table.append(
-				__spectator_music_interludeTracks,
-				VFS.DirList(musicDirNew .. "/events/aprilfools/interludes", allowedExtensions)
-			)
-		end
-		table.append(bonusTracks, VFS.DirList(musicDirNew .. "/events/aprilfools/menu", allowedExtensions))
-		table.append(bonusTracks, VFS.DirList(musicDirNew .. "/events/aprilfools/loading", allowedExtensions))
-		table.append(bonusTracks, VFS.DirList(musicDirNew .. "/events/aprilfools/peace", allowedExtensions))
-		table.append(bonusTracks, VFS.DirList(musicDirNew .. "/events/aprilfools/war", allowedExtensions))
-		table.append(bonusTracks, VFS.DirList(musicDirNew .. "/events/aprilfools/warlow", allowedExtensions))
-		table.append(bonusTracks, VFS.DirList(musicDirNew .. "/events/aprilfools/warhigh", allowedExtensions))
-		table.append(bonusTracks, VFS.DirList(musicDirNew .. "/events/aprilfools/interludes", allowedExtensions))
-
-		-- Halloween --------------------------------------------------------------------------------------------------------------------
-		if
-			BAR.Utilities.Gametype.GetCurrentHolidays().halloween
-			and Spring.GetConfigInt("UseSoundtrackHalloween", 1) == 1
-		then
-			table.append(eventPeaceTracks, VFS.DirList(musicDirNew .. "/events/halloween/peace", allowedExtensions))
-			table.append(eventWarLowTracks, VFS.DirList(musicDirNew .. "/events/halloween/war", allowedExtensions))
-			table.append(eventWarHighTracks, VFS.DirList(musicDirNew .. "/events/halloween/war", allowedExtensions))
-			table.append(eventWarLowTracks, VFS.DirList(musicDirNew .. "/events/halloween/warlow", allowedExtensions))
-			table.append(eventWarHighTracks, VFS.DirList(musicDirNew .. "/events/halloween/warhigh", allowedExtensions))
-			table.append(__spectator_music_interludeTracks, VFS.DirList(musicDirNew .. "/events/halloween/interludes", allowedExtensions))
-		elseif
-			not BAR.Utilities.Gametype.GetCurrentHolidays().halloween
-			and Spring.GetConfigInt("UseSoundtrackHalloweenPostEvent", 0) == 1
-		then
-			table.append(peaceTracksNew, VFS.DirList(musicDirNew .. "/events/halloween/peace", allowedExtensions))
-			table.append(warlowTracksNew, VFS.DirList(musicDirNew .. "/events/halloween/war", allowedExtensions))
-			table.append(warhighTracksNew, VFS.DirList(musicDirNew .. "/events/halloween/war", allowedExtensions))
-			table.append(warlowTracksNew, VFS.DirList(musicDirNew .. "/events/halloween/warlow", allowedExtensions))
-			table.append(warhighTracksNew, VFS.DirList(musicDirNew .. "/events/halloween/warhigh", allowedExtensions))
-			table.append(__spectator_music_interludeTracks, VFS.DirList(musicDirNew .. "/events/halloween/interludes", allowedExtensions))
-		end
-		table.append(bonusTracks, VFS.DirList(musicDirNew .. "/events/halloween/menu", allowedExtensions))
-		table.append(bonusTracks, VFS.DirList(musicDirNew .. "/events/halloween/loading", allowedExtensions))
-		table.append(bonusTracks, VFS.DirList(musicDirNew .. "/events/halloween/peace", allowedExtensions))
-		table.append(bonusTracks, VFS.DirList(musicDirNew .. "/events/halloween/war", allowedExtensions))
-		table.append(bonusTracks, VFS.DirList(musicDirNew .. "/events/halloween/warlow", allowedExtensions))
-		table.append(bonusTracks, VFS.DirList(musicDirNew .. "/events/halloween/warhigh", allowedExtensions))
-		table.append(bonusTracks, VFS.DirList(musicDirNew .. "/events/halloween/interludes", allowedExtensions))
-
-		-- Christmas --------------------------------------------------------------------------------------------------------------------
-		if BAR.Utilities.Gametype.GetCurrentHolidays().xmas and Spring.GetConfigInt("UseSoundtrackXmas", 1) == 1 then
-			table.append(eventPeaceTracks, VFS.DirList(musicDirNew .. "/events/xmas/peace", allowedExtensions))
-			table.append(eventWarLowTracks, VFS.DirList(musicDirNew .. "/events/xmas/war", allowedExtensions))
-			table.append(eventWarHighTracks, VFS.DirList(musicDirNew .. "/events/xmas/war", allowedExtensions))
-			table.append(eventWarLowTracks, VFS.DirList(musicDirNew .. "/events/xmas/warlow", allowedExtensions))
-			table.append(eventWarHighTracks, VFS.DirList(musicDirNew .. "/events/xmas/warhigh", allowedExtensions))
-			table.append(__spectator_music_interludeTracks, VFS.DirList(musicDirNew .. "/events/xmas/interludes", allowedExtensions))
-		elseif
-			not BAR.Utilities.Gametype.GetCurrentHolidays().xmas
-			and Spring.GetConfigInt("UseSoundtrackXmasPostEvent", 0) == 1
-		then
-			table.append(peaceTracksNew, VFS.DirList(musicDirNew .. "/events/xmas/peace", allowedExtensions))
-			table.append(warlowTracksNew, VFS.DirList(musicDirNew .. "/events/xmas/war", allowedExtensions))
-			table.append(warhighTracksNew, VFS.DirList(musicDirNew .. "/events/xmas/war", allowedExtensions))
-			table.append(warlowTracksNew, VFS.DirList(musicDirNew .. "/events/xmas/warlow", allowedExtensions))
-			table.append(warhighTracksNew, VFS.DirList(musicDirNew .. "/events/xmas/warhigh", allowedExtensions))
-			table.append(__spectator_music_interludeTracks, VFS.DirList(musicDirNew .. "/events/xmas/interludes", allowedExtensions))
-		end
-		table.append(bonusTracks, VFS.DirList(musicDirNew .. "/events/xmas/menu", allowedExtensions))
-		table.append(bonusTracks, VFS.DirList(musicDirNew .. "/events/xmas/loading", allowedExtensions))
-		table.append(bonusTracks, VFS.DirList(musicDirNew .. "/events/xmas/peace", allowedExtensions))
-		table.append(bonusTracks, VFS.DirList(musicDirNew .. "/events/xmas/war", allowedExtensions))
-		table.append(bonusTracks, VFS.DirList(musicDirNew .. "/events/xmas/warlow", allowedExtensions))
-		table.append(bonusTracks, VFS.DirList(musicDirNew .. "/events/xmas/warhigh", allowedExtensions))
-		table.append(bonusTracks, VFS.DirList(musicDirNew .. "/events/xmas/interludes", allowedExtensions))
-
-		---------------------------------------------------------------------------------------------------------------------------------
-
-		-- Map Music
-		table.append(eventPeaceTracks, VFS.DirList("music/map/peace", allowedExtensions))
-		table.append(eventWarLowTracks, VFS.DirList("music/map/warlow", allowedExtensions))
-		table.append(eventWarHighTracks, VFS.DirList("music/map/warhigh", allowedExtensions))
-		table.append(__spectator_music_interludeTracks, VFS.DirList("music/map/interludes", allowedExtensions))
-
-		table.append(bonusTracks, VFS.DirList("music/map/loading", allowedExtensions))
-		table.append(bonusTracks, VFS.DirList("music/map/peace", allowedExtensions))
-		table.append(bonusTracks, VFS.DirList("music/map/warlow", allowedExtensions))
-		table.append(bonusTracks, VFS.DirList("music/map/warhigh", allowedExtensions))
-		table.append(bonusTracks, VFS.DirList("music/map/interludes", allowedExtensions))
-	end
-
-	-------------------------------CREATE PLAYLISTS-----------------------------------
-
-	if newSoundtrackEnabled then
-		table.append(peaceTracks, peaceTracksNew)
-		table.append(warhighTracks, warhighTracksNew)
-		table.append(warlowTracks, warlowTracksNew)
-		table.append(victoryTracks, victoryTracksNew)
-		table.append(defeatTracks, defeatTracksNew)
-		table.append(gameoverTracks, gameoverTracksNew)
-		table.append(bossFightTracks, bossFightTracksNew)
-		table.append(menuTracks, menuTracksNew)
-		table.append(loadingTracks, loadingTracksNew)
-		table.append(__spectator_music_interludeTracks, interludeTracksNew)
-	end
-
-	if customSoundtrackEnabled then
-		table.append(peaceTracks, peaceTracksCustom)
-		table.append(warhighTracks, warhighTracksCustom)
-		table.append(warlowTracks, warlowTracksCustom)
-		table.append(warhighTracks, warTracksCustom)
-		table.append(warlowTracks, warTracksCustom)
-		table.append(victoryTracks, victoryTracksCustom)
-		table.append(defeatTracks, defeatTracksCustom)
-		table.append(gameoverTracks, gameoverTracksCustom)
-		table.append(bossFightTracks, bossFightTracksCustom)
-		table.append(__spectator_music_raptorTracks, bossFightTracksCustom)
-		table.append(__spectator_music_scavTracks, bossFightTracksCustom)
-		table.append(menuTracks, menuTracksCustom)
-		table.append(loadingTracks, loadingTracksCustom)
-		table.append(__spectator_music_interludeTracks, interludeTracksCustom)
-	end
-
-	if #bossFightTracks == 0 then
-		bossFightTracks = warhighTracks
-	end
-
-	if #loadingTracks == 0 then
-		loadingTracks = warhighTracks
-	end
-
-	if #gameoverTracks == 0 then
-		gameoverTracks = peaceTracks
-	end
-
-	if #victoryTracks == 0 then
-		victoryTracks = gameoverTracks
-	end
-
-	if #defeatTracks == 0 then
-		defeatTracks = gameoverTracks
-	end
-
-	if #menuTracks == 0 then
-		menuTracks = peaceTracks
-	end
-
-	----------------------------------SHUFFLE--------------------------------------
-
-	local function shuffleMusic(playlist)
-		local originalPlaylist = {}
-		table.append(originalPlaylist, playlist)
-		local shuffledPlaylist = {}
-		if #originalPlaylist > 0 then
-			repeat
-				local r = mathRandom(#originalPlaylist)
-				table.insert(shuffledPlaylist, originalPlaylist[r])
-				table.remove(originalPlaylist, r)
-			until #originalPlaylist == 0
-		else
-			shuffledPlaylist = originalPlaylist
-		end
-		return shuffledPlaylist
-	end
-
-	peaceTracks = shuffleMusic(peaceTracks)
-	warhighTracks = shuffleMusic(warhighTracks)
-	warlowTracks = shuffleMusic(warlowTracks)
-	__spectator_music_interludeTracks = shuffleMusic(__spectator_music_interludeTracks)
-	victoryTracks = shuffleMusic(victoryTracks)
-	defeatTracks = shuffleMusic(defeatTracks)
-	gameoverTracks = shuffleMusic(gameoverTracks)
-	bossFightTracks = shuffleMusic(bossFightTracks)
-	eventPeaceTracks = shuffleMusic(eventPeaceTracks)
-	eventWarLowTracks = shuffleMusic(eventWarLowTracks)
-	eventWarHighTracks = shuffleMusic(eventWarHighTracks)
-	bonusTracks = shuffleMusic(bonusTracks)
-
-	if #peaceTracks > 1 then
-		peaceTracksPlayCounter = mathRandom(#peaceTracks)
-	else
-		peaceTracksPlayCounter = 1
-	end
-
-	if #warhighTracks > 1 then
-		warhighTracksPlayCounter = mathRandom(#warhighTracks)
-	else
-		warhighTracksPlayCounter = 1
-	end
-
-	if #warlowTracks > 1 then
-		warlowTracksPlayCounter = mathRandom(#warlowTracks)
-	else
-		warlowTracksPlayCounter = 1
-	end
-
-	if #__spectator_music_interludeTracks > 1 then
-		interludeTracksPlayCounter = mathRandom(#__spectator_music_interludeTracks)
-	else
-		interludeTracksPlayCounter = 1
-	end
-
-	if #bossFightTracks > 1 then
-		bossFightTracksPlayCounter = mathRandom(#bossFightTracks)
-	else
-		bossFightTracksPlayCounter = 1
-	end
-
-	if #victoryTracks > 1 then
-		victoryTracksPlayCounter = mathRandom(#victoryTracks)
-	else
-		victoryTracksPlayCounter = 1
-	end
-
-	if #defeatTracks > 1 then
-		defeatTracksPlayCounter = mathRandom(#defeatTracks)
-	else
-		defeatTracksPlayCounter = 1
-	end
-
-	if #gameoverTracks > 1 then
-		gameoverTracksPlayCounter = mathRandom(#gameoverTracks)
-	else
-		gameoverTracksPlayCounter = 1
-	end
-
-	if #eventPeaceTracks > 1 then
-		eventPeaceTracksPlayCounter = mathRandom(#eventPeaceTracks)
-	else
-		eventPeaceTracksPlayCounter = 1
-	end
-
-	if #eventWarLowTracks > 1 then
-		eventWarLowTracksPlayCounter = mathRandom(#eventWarLowTracks)
-	else
-		eventWarLowTracksPlayCounter = 1
-	end
-
-	if #eventWarHighTracks > 1 then
-		eventWarHighTracksPlayCounter = mathRandom(#eventWarHighTracks)
-	else
-		eventWarHighTracksPlayCounter = 1
-	end
-end
-
-local currentTrackList = peaceTracks
-local currentTrackListString = "intro"
-
-local warMeter = 0
-local warMeterResetTimer = 0
-local gameOver = false
-local playedGameOverTrack = false
-local fadeLevel = 100
-local faderMin = 45 -- range in dB for volume faders, from -faderMin to 0dB
-
-local playedTime, totalTime = Spring.GetSoundStreamTime()
-local prevPlayedTime = playedTime
--- GetSoundStreamTime waits for the sound mutex, which the sound thread holds while decoding stream chunks:
--- polled every frame it caught those waits (up to ms), so poll a few times a second unless the progress bar shows
-local STREAM_TIME_POLL_INTERVAL = 0.25
-local streamTimePollTimer = STREAM_TIME_POLL_INTERVAL
-
-local maxMusicVolume = Spring.GetConfigInt("snd_volmusic", 50) -- user value, cause actual volume will change during fadein/outc
-if maxMusicVolume > 99 then
-	Spring.SetConfigInt("snd_volmusic", 99)
-	maxMusicVolume = 99
-end
-local volume = Spring.GetConfigInt("snd_volmaster", 80)
-if volume > 80 then
-	Spring.SetConfigInt("snd_volmaster", 80)
-	volume = 80
-end
-
-local RectRound, UiElement, UiButton, UiSlider, UiSliderKnob, bgpadding, elementCorner
-local borderPaddingRight, borderPaddingLeft, font, draggingSlider, mouseover
-local buttons = {}
-local drawlist = {}
-local advplayerlistPos = {}
-local widgetScale = 1
+local musicWindow = {}
+local musicShell = S.windowShell
+local backend
+local buttons, trackText = {}, {}
+local left, bottom, right, top, widgetScale, vsy
+local font, UiSlider, UiSliderKnob, draggingSlider, mouseover
+local currentTrackDisplayName, trackScrollStarted, trackRevision = "", 0, nil
+local playing, playedTime, totalTime, volume, maxMusicVolume
+local showGUI, updateDrawing = true, true
 local widgetHeight = 22
-local top, left, bottom, right = 0, 0, 0, 0
-local borderPadding = bgpadding
-local updateDrawing = false
+local function texture(name) return ":l:LuaUI/Images/music/" .. name .. ".png" end
+local playTex, pauseTex, nextTex, musicTex, volumeTex = texture("play"), texture("pause"), texture("next"), texture("music"), texture("volume")
+local mathFloor, mathCeil, mathMax, mathMin = math.floor, math.ceil, math.max, math.min
+local glColor, glTexture, glTexRect = gl.Color, gl.Texture, gl.TexRect
 
-local vsx, vsy = spGetViewGeometry()
-local ui_opacity = Spring.GetConfigFloat("ui_opacity", 0.7)
-
-local playing = (Spring.GetConfigInt("music", 1) == 1)
-local shutdown
-
-local playTex = ":l:" .. LUAUI_DIRNAME .. "Images/music/play.png"
-local pauseTex = ":l:" .. LUAUI_DIRNAME .. "Images/music/pause.png"
-local nextTex = ":l:" .. LUAUI_DIRNAME .. "Images/music/next.png"
-local musicTex = ":l:" .. LUAUI_DIRNAME .. "Images/music/music.png"
-local volumeTex = ":l:" .. LUAUI_DIRNAME .. "Images/music/volume.png"
-
-local glColor = gl.Color
-local glTexRect = gl.TexRect
-local glTexture = gl.Texture
-local glCreateList = gl.CreateList
-local glDeleteList = gl.DeleteList
-
-local glBlending = gl.Blending
-local GL_SRC_ALPHA = GL.SRC_ALPHA
-local GL_ONE_MINUS_SRC_ALPHA = GL.ONE_MINUS_SRC_ALPHA
-local GL_ONE = GL.ONE
-
-local math_isInRect = math.isInRect
-
-local function getVolumeCoef(fader)
-	if fader <= 0 then
-		return 0
-	elseif fader >= 1 then
-		return 1
-	end
-	local db = faderMin * (fader - 1) -- interpolate between -faderMin and 0
-	return 10 ^ (db * 0.05) -- ranges between 0.005 and 1.0 in log scale
-end
-
-local faderMinDelta = getVolumeCoef(0.01) -- volume setting only allows discrete values in 0.02 steps
-local function getVolumePos(coef)
-	if coef < faderMinDelta then
-		return 0
-	elseif coef >= 1 then
-		return 1
-	end
-	local db = math.log10(coef) * 20
-	return (db / faderMin) + 1
-end
-
-local fadeDirection
-
-local function getFastFadeSpeed()
-	return 1.5 * 0.33
-end
-local function getSlowFadeSpeed()
-	return mathMax(Spring.GetGameSpeed(), 0.01)
-end
-local getFadeSpeed = getSlowFadeSpeed
-
-local function fadeChange()
-	return (0.33 / getFadeSpeed()) * fadeDirection
-end
-
-local function getMusicVolume()
-	return maxMusicVolume * 0.01
-end
-
-local function setMusicVolume(fadeLevel)
-	spSetSoundStreamVolume(getMusicVolume() * math.clamp(fadeLevel, 0, 100) * 0.01)
-end
-
-local function updateFade()
-	if fadeDirection then
-		if useSoundtrackFades then
-			fadeLevel = fadeLevel + fadeChange()
-		else
-			if fadeDirection < 0 then
-				fadeLevel = 0
-			elseif fadeDirection > 0 then
-				fadeLevel = 100
-			end
-		end
-		setMusicVolume(fadeLevel)
-		if fadeDirection < 0 and fadeLevel <= 0 then
-			fadeDirection = nil
-			if fadeOutSkipTrack then
-				playInterlude = false
-				__spectator_music_PlayNewTrack()
-			else
-				Spring.StopSoundStream()
-			end
-		elseif fadeDirection > 0 and fadeLevel >= 100 then
-			fadeDirection = nil
-		end
-	end
-end
-
-local function capitalize(text)
-	local str = ""
-	local upperNext = true
-	local char = ""
-	for i = 1, string.len(text) do
-		char = string.sub(text, i, i)
-		if upperNext then
-			str = str .. string.upper(char)
-			upperNext = false
-		else
-			str = str .. char
-		end
-		if char == " " then
-			upperNext = true
-		end
-	end
-	return str
-end
-
-local function processTrackname(trackname)
-	trackname = string.gsub(trackname, ".%w+$", "")
-	trackname = trackname:match("[^/|\\]*$")
-	return capitalize(trackname)
-end
-
-local function updateCurrentTrackCache(track)
-	trackScrollStarted = os.clock()
-	if track and track ~= "" then
-		local displayName = processTrackname(track) or ""
-		currentTrackDisplayName = displayName
-		currentTrackSwitchKey = "MusicSwitch " .. displayName
-	else
-		currentTrackDisplayName = ""
-		currentTrackSwitchKey = nil
-	end
-	nextMusicSwitchCheckFrame = 0
-end
-
-function S.paintMusicBackground(element, left, bottom, right, top)
-	element(left, bottom, right, top, 1, 0, 0, 1, 1, 1, 0, 1)
-end
-
-local function drawBackground()
-	local flow = WG.FlowUI
-	S.cachedPaint(S.paintOwner and S.paintOwner.paintCache, "musicBackground", S.paintMusicBackground,
-		UiElement, left, bottom, right, top, flow.vsx, flow.vsy, flow.scale, flow.elementPadding,
-		flow.elementCorner, flow.tileSize, flow.tileOpacity, flow.opacity)
-	borderPadding = bgpadding
-	borderPaddingRight = borderPadding
-	if right >= vsx - 0.2 then
-		borderPaddingRight = 0
-	end
-	borderPaddingLeft = borderPadding
-	if left <= 0.2 then
-		borderPaddingLeft = 0
+local function connectBackend()
+	local music = WG.music
+	if music == backend then return end
+	if backend then backend.SetExternalToolbar(false) end
+	backend, draggingSlider = nil, nil
+	if music and music.SetExternalToolbar and music.GetPlaybackState and music.TogglePlayback
+		and music.NextTrack and music.GetFaderPosition and music.SetFaderPosition then
+		backend = music
+		backend.SetExternalToolbar(true)
+		updateDrawing = true
 	end
 end
 
@@ -3945,7 +2936,6 @@ end
 
 local function layoutMusicControls()
 	local padding = mathFloor(1.5 * widgetScale) -- button background margin
-	local padding2 = mathFloor(2.5 * widgetScale) -- inner icon padding
 	local centerY = (top + bottom) / 2
 	local buttonBottom, buttonTop = centerY - 11 * widgetScale + padding, centerY + 11 * widgetScale - padding
 
@@ -3968,7 +2958,6 @@ local function layoutMusicControls()
 		buttons.next[3] + (widgetHeight * widgetScale),
 		buttonTop,
 	}
-	--buttons['musicvolumeicon'] = {left+padding+padding, bottom+padding+heightoffset, left+(widgetHeight*widgetScale), top-padding+heightoffset}
 
 	local sliderKnobWidth = mathFloor((4.5 * widgetScale) + 0.5)
 	local maxRight = right - 14 * widgetScale - (sliderKnobWidth / 2)
@@ -3989,7 +2978,7 @@ local function layoutMusicControls()
 		mathMin(
 			buttons.musicvolume[3] - (sliderKnobWidth / 2),
 			buttons.musicvolume[1]
-				+ (buttons.musicvolume[3] - buttons.musicvolume[1]) * (getVolumePos(maxMusicVolume / 99))
+				+ (buttons.musicvolume[3] - buttons.musicvolume[1]) * (backend.GetFaderPosition(maxMusicVolume / 99))
 		)
 	)
 
@@ -4009,862 +2998,15 @@ local function layoutMusicControls()
 		buttons.volume[1] + (sliderKnobWidth / 2),
 		mathMin(
 			buttons.volume[3] - (sliderKnobWidth / 2),
-			buttons.volume[1] + (buttons.volume[3] - buttons.volume[1]) * (getVolumePos(volume / 80))
+			buttons.volume[1] + (buttons.volume[3] - buttons.volume[1]) * (backend.GetFaderPosition(volume / 80))
 		)
 	)
 
 end
 
-local function updatePosition(force)
-	local prevPos = advplayerlistPos
-	local hud = WG.spectatorHUD
-	local slot = hud and hud.GetHeaderSlot and hud.GetHeaderSlot("music")
-	if slot then
-		advplayerlistPos = { slot[3], slot[2], slot[3], slot[4], slot[5] }
-	elseif WG.advplayerlist_api ~= nil then
-		advplayerlistPos = WG.advplayerlist_api.GetPosition()
-	else
-		local scale = (vsy / 880) * (1 + (Spring.GetConfigFloat("ui_scale", 1) - 1) / 1.25)
-		advplayerlistPos = { 0, vsx - (220 * scale), 0, vsx, scale }
-	end
-	left = advplayerlistPos[2]
-	bottom = advplayerlistPos[1]
-	right = advplayerlistPos[4]
-	top = mathCeil(advplayerlistPos[1] + (widgetHeight * advplayerlistPos[5]))
-	widgetScale = advplayerlistPos[5]
-	if
-		(
-			prevPos[1] == nil
-			or prevPos[1] ~= advplayerlistPos[1]
-			or prevPos[2] ~= advplayerlistPos[2]
-				or prevPos[4] ~= advplayerlistPos[4]
-				or prevPos[5] ~= advplayerlistPos[5]
-		) or force
-	then
-		widget:ViewResize()
-	end
-end
-
-function widget:Initialize()
-	widget._handler:RegisterGlobal("GadgetPlayMusicTrack", __spectator_music_GadgetPlayMusicTrack)
-	isChangingTrack = false
-	if spGetGameFrame() == 0 and Spring.GetConfigInt("music_loadscreen", 1) == 1 then
-		currentTrack = Spring.GetConfigString("music_loadscreen_track", "")
-		updateCurrentTrackCache(currentTrack)
-	end
-	ReloadMusicPlaylists()
-	widget:ViewResize()
-	--Spring.StopSoundStream() -- only for testing purposes
-
-	WG.music = {}
-	---Where the music player panel sits, so a neighbour can stack against it.
-	---@return DockedPanelPosition|false position `false` once the widget has shut down.
-	WG.music.GetPosition = function()
-		if shutdown then
-			return false
-		end
-		updatePosition()
-		return { showGUI and top or bottom, left, bottom, right, widgetScale }
-	end
-	WG.music.GetMusicVolume = function()
-		return maxMusicVolume
-	end
-	WG.music.SetMusicVolume = function(value)
-		maxMusicVolume = value
-		spSetConfigInt("snd_volmusic", mathMin(99, mathCeil(maxMusicVolume))) -- It took us 2 and half year to realize that the engine is not saving value of a 100 because it's engine default, which is why we're maxing it at 99
-		if fadeDirection then
-			setMusicVolume(fadeLevel)
-		end
-		updateDrawing = true
-	end
-	WG.music.GetShowGui = function()
-		return showGUI
-	end
-	WG.music.SetShowGui = function(value)
-		showGUI = value
-	end
-	WG.music.getTracksConfig = function(value)
-		local tracksConfig = {}
-
-		local function sortPlaylist(playlist)
-			table.sort(playlist, function(a, b)
-				local nameA = processTrackname(a) or ""
-				local nameB = processTrackname(b) or ""
-				return string.lower(nameA) < string.lower(nameB)
-			end)
-		end
-
-		local menuTracksSorted = table.copy(menuTracks)
-		sortPlaylist(menuTracksSorted)
-		for k, v in pairs(menuTracksSorted) do
-			if menuTracksSorted[k] and not string.find(menuTracksSorted[k], "/events/") then
-				tracksConfig[#tracksConfig + 1] = { BAR.I18N("ui.music.menu"), processTrackname(v), v }
-			end
-		end
-
-		local loadingTracksSorted = table.copy(loadingTracks)
-		sortPlaylist(loadingTracksSorted)
-		for k, v in pairs(loadingTracksSorted) do
-			if loadingTracksSorted[k] and not string.find(loadingTracksSorted[k], "/events/") then
-				tracksConfig[#tracksConfig + 1] = { BAR.I18N("ui.music.loading"), processTrackname(v), v }
-			end
-		end
-
-		local peaceTracksSorted = table.copy(peaceTracks)
-		sortPlaylist(peaceTracksSorted)
-		for k, v in pairs(peaceTracksSorted) do
-			if peaceTracksSorted[k] and not string.find(peaceTracksSorted[k], "/events/") then
-				tracksConfig[#tracksConfig + 1] = { BAR.I18N("ui.music.peace"), processTrackname(v), v }
-			end
-		end
-
-		local warlowTracksSorted = table.copy(warlowTracks)
-		sortPlaylist(warlowTracksSorted)
-		for k, v in pairs(warlowTracksSorted) do
-			if warlowTracksSorted[k] and not string.find(warlowTracksSorted[k], "/events/") then
-				tracksConfig[#tracksConfig + 1] = { BAR.I18N("ui.music.warlow"), processTrackname(v), v }
-			end
-		end
-
-		local warhighTracksSorted = table.copy(warhighTracks)
-		sortPlaylist(warhighTracksSorted)
-		for k, v in pairs(warhighTracksSorted) do
-			if warhighTracksSorted[k] and not string.find(warhighTracksSorted[k], "/events/") then
-				tracksConfig[#tracksConfig + 1] = { BAR.I18N("ui.music.warhigh"), processTrackname(v), v }
-			end
-		end
-
-		local interludeTracksSorted = table.copy(__spectator_music_interludeTracks)
-		sortPlaylist(interludeTracksSorted)
-		for k, v in pairs(interludeTracksSorted) do
-			if interludeTracksSorted[k] and not string.find(interludeTracksSorted[k], "/events/") then
-				tracksConfig[#tracksConfig + 1] = { BAR.I18N("ui.music.interludes"), processTrackname(v), v }
-			end
-		end
-
-		local raptorTracksSorted = table.copy(__spectator_music_raptorTracks)
-		sortPlaylist(raptorTracksSorted)
-		for k, v in pairs(raptorTracksSorted) do
-			tracksConfig[#tracksConfig + 1] = { BAR.I18N("ui.music.raptors"), processTrackname(v), v }
-		end
-
-		local scavTracksSorted = table.copy(__spectator_music_scavTracks)
-		sortPlaylist(scavTracksSorted)
-		for k, v in pairs(scavTracksSorted) do
-			tracksConfig[#tracksConfig + 1] = { BAR.I18N("ui.music.scavengers"), processTrackname(v), v }
-		end
-
-		local victoryTracksSorted = table.copy(victoryTracks)
-		sortPlaylist(victoryTracksSorted)
-		for k, v in pairs(victoryTracksSorted) do
-			tracksConfig[#tracksConfig + 1] = { BAR.I18N("ui.music.victory"), processTrackname(v), v }
-		end
-
-		local defeatTracksSorted = table.copy(defeatTracks)
-		sortPlaylist(defeatTracksSorted)
-		for k, v in pairs(defeatTracksSorted) do
-			tracksConfig[#tracksConfig + 1] = { BAR.I18N("ui.music.defeat"), processTrackname(v), v }
-		end
-
-		local gameoverTracksSorted = table.copy(gameoverTracks)
-		sortPlaylist(gameoverTracksSorted)
-		for k, v in pairs(gameoverTracksSorted) do
-			tracksConfig[#tracksConfig + 1] = { BAR.I18N("ui.music.gameover"), processTrackname(v), v }
-		end
-
-		local bonusTracksSorted = table.copy(bonusTracks)
-		sortPlaylist(bonusTracksSorted)
-		for k, v in pairs(bonusTracksSorted) do
-			tracksConfig[#tracksConfig + 1] = { BAR.I18N("ui.music.bonus"), processTrackname(v), v }
-		end
-		return tracksConfig
-	end
-	WG.music.playTrack = function(track)
-		currentTrack = track
-		updateCurrentTrackCache(currentTrack)
-		Spring.StopSoundStream()
-		Spring.PlaySoundStream(currentTrack, 1)
-		playing = true
-		spSetConfigInt("music", (playing and 1 or 0))
-		local playedTime, totalTime = Spring.GetSoundStreamTime()
-		interruptionTime = totalTime + 2
-		if fadeDirection then
-			setMusicVolume(fadeLevel)
-		else
-			setMusicVolume(100)
-		end
-		updateDrawing = true
-	end
-	WG.music.RefreshSettings = function()
-		interruptionEnabled = Spring.GetConfigInt("UseSoundtrackInterruption", 1) == 1
-		useSoundtrackFades = Spring.GetConfigInt("UseSoundtrackFades", 1) == 1
-	end
-	WG.music.RefreshTrackList = function()
-		Spring.StopSoundStream()
-		ReloadMusicPlaylists()
-		playInterlude = false
-		__spectator_music_PlayNewTrack()
-	end
-end
-
-function __spectator_music_GadgetPlayMusicTrack(track)
-	if WG.music then
-		WG.music.playTrack(track)
-	end
-end
-
-function widget:Shutdown()
-	shutdown = true
-	widget._handler:DeregisterGlobal("GadgetPlayMusicTrack")
-	Spring.SetConfigInt("music", (playing and 1 or 0))
-
-	if WG.tooltip ~= nil then
-		WG.tooltip.RemoveTooltip("music")
-	end
-	for i = 1, #drawlist do
-		glDeleteList(drawlist[i])
-	end
-	if __spectator_music_uiBgTex then
-		gl.DeleteTexture(__spectator_music_uiBgTex)
-		__spectator_music_uiBgTex = nil
-	end
-	if __spectator_music_uiTex then
-		gl.DeleteTexture(__spectator_music_uiTex)
-		__spectator_music_uiTex = nil
-	end
-	WG.music = nil
-end
-
-function widget:ViewResize(newX, newY)
-	vsx, vsy = spGetViewGeometry()
-	ui_opacity = Spring.GetConfigFloat("ui_opacity", 0.7)
-
-	font = WG.fonts.getFont()
-
-	bgpadding = WG.FlowUI.elementPadding
-	elementCorner = WG.FlowUI.elementCorner
-	RectRound = WG.FlowUI.Draw.RectRound
-	UiElement = WG.FlowUI.Draw.Element
-	UiButton = WG.FlowUI.Draw.Button
-	UiSliderKnob = WG.FlowUI.Draw.SliderKnob
-	UiSlider = function(px, py, sx, sy)
-		local cs = (sy - py) * 0.25
-		local edgeWidth = mathMax(1, mathFloor((sy - py) * 0.1))
-		-- faint dark outline edge
-		RectRound(
-			px - edgeWidth,
-			py - edgeWidth,
-			sx + edgeWidth,
-			sy + edgeWidth,
-			cs * 1.5,
-			1,
-			1,
-			1,
-			1,
-			{ 0, 0, 0, 0.05 }
-		)
-		-- bottom
-		RectRound(px, py, sx, sy, cs, 1, 1, 1, 1, { 1, 1, 1, 0.1 }, { 1, 1, 1, 0 })
-		-- top
-		RectRound(px, py, sx, sy, cs, 1, 1, 1, 1, { 0.1, 0.1, 0.1, 0.22 }, { 0.9, 0.9, 0.9, 0.22 })
-	end
-
-	updateDrawing = true
-	if __spectator_music_uiTex then
-		gl.DeleteTexture(__spectator_music_uiBgTex)
-		__spectator_music_uiBgTex = nil
-		gl.DeleteTexture(__spectator_music_uiTex)
-		__spectator_music_uiTex = nil
-	end
-end
-
-local function getSliderValue(button, x)
-	local sliderWidth = buttons[button][3] - buttons[button][1]
-	local value = (x - buttons[button][1]) / sliderWidth
-	if value < 0 then
-		value = 0
-	end
-	if value > 1 then
-		value = 1
-	end
-	return value
-end
-
-function widget:MouseMove(x, y)
-	if showGUI and draggingSlider ~= nil then
-		if draggingSlider == "musicvolume" then
-			maxMusicVolume = mathCeil(getVolumeCoef(getSliderValue(draggingSlider, x)) * 99)
-			spSetConfigInt("snd_volmusic", mathMin(99, maxMusicVolume)) -- It took us 2 and half year to realize that the engine is not saving value of a 100 because it's engine default, which is why we're maxing it at 99
-			if fadeDirection then
-				setMusicVolume(fadeLevel)
-			end
-			updateDrawing = true
-		end
-		if draggingSlider == "volume" then
-			volume = mathCeil(getVolumeCoef(getSliderValue(draggingSlider, x)) * 80)
-			spSetConfigInt("snd_volmaster", volume)
-			updateDrawing = true
-		end
-	end
-end
-
-local function mouseEvent(x, y, button, release)
-	if Spring.IsGUIHidden() then
-		return false
-	end
-	if not showGUI then
-		return
-	end
-	if button == 1 then
-		if not release then
-			local sliderWidth = (3.3 * widgetScale) -- should be same as in createlist()
-			local button = "musicvolume"
-			if
-				math_isInRect(
-					x,
-					y,
-					buttons[button][1] - sliderWidth,
-					buttons[button][2],
-					buttons[button][3] + sliderWidth,
-					buttons[button][4]
-				)
-			then
-				draggingSlider = button
-				maxMusicVolume = mathCeil(getVolumeCoef(getSliderValue(button, x)) * 99)
-				spSetConfigInt("snd_volmusic", mathMin(99, maxMusicVolume)) -- It took us 2 and half year to realize that the engine is not saving value of a 100 because it's engine default, which is why we're maxing it at 99
-				updateDrawing = true
-			end
-			button = "volume"
-			if
-				math_isInRect(
-					x,
-					y,
-					buttons[button][1] - sliderWidth,
-					buttons[button][2],
-					buttons[button][3] + sliderWidth,
-					buttons[button][4]
-				)
-			then
-				draggingSlider = button
-				volume = mathCeil(getVolumeCoef(getSliderValue(button, x)) * 80)
-				spSetConfigInt("snd_volmaster", volume)
-				updateDrawing = true
-			end
-		end
-		if release and draggingSlider ~= nil then
-			draggingSlider = nil
-		end
-		if button == 1 and not release and math_isInRect(x, y, left, bottom, right, top) then
-			if
-				buttons.playpause ~= nil
-				and math_isInRect(
-					x,
-					y,
-					buttons.playpause[1],
-					buttons.playpause[2],
-					buttons.playpause[3],
-					buttons.playpause[4]
-				)
-			then
-				playing = not playing
-				spSetConfigInt("music", (playing and 1 or 0))
-				Spring.PauseSoundStream()
-				updateDrawing = true
-			elseif
-				buttons.next ~= nil
-				and math_isInRect(x, y, buttons.next[1], buttons.next[2], buttons.next[3], buttons.next[4])
-			then
-				playing = true
-				spSetConfigInt("music", (playing and 1 or 0))
-				playInterlude = false
-				__spectator_music_PlayNewTrack()
-			end
-			return true
-		end
-	end
-
-	if mouseover and math_isInRect(x, y, left, bottom, right, top) then
-		return true
-	end
-end
-
-function widget:MousePress(x, y, button)
-	return mouseEvent(x, y, button, false)
-end
-
-function widget:MouseRelease(x, y, button)
-	return mouseEvent(x, y, button, true)
-end
-
-local playingInit = false
-function widget:Update(dt)
-	local frame = spGetGameFrame()
-	local _, _, paused = Spring.GetGameSpeed()
-
-	streamTimePollTimer = streamTimePollTimer + dt
-	if streamTimePollTimer >= STREAM_TIME_POLL_INTERVAL or mouseover or draggingSlider then
-		streamTimePollTimer = 0
-		playedTime, totalTime = Spring.GetSoundStreamTime()
-	end
-
-	if not playingInit then
-		playingInit = true
-		if playedTime ~= prevPlayedTime then
-			if not playing then
-				playing = true
-				updateDrawing = true
-			end
-		else
-			if playing then
-				playing = false
-				updateDrawing = true
-			end
-		end
-	end
-	prevPlayedTime = playedTime
-
-	if playing and (paused or frame < 1) then
-		if totalTime == 0 then
-			playInterlude = false
-			__spectator_music_PlayNewTrack(true)
-		end
-	end
-	if paused then
-		updateFade()
-	end
-
-	if currentTrackSwitchKey and playedTime < 2 and frame >= nextMusicSwitchCheckFrame then
-		nextMusicSwitchCheckFrame = frame + 15
-		if spGetConfigInt(currentTrackSwitchKey, 1) == 0 then
-			__spectator_music_PlayNewTrack()
-		end
-	end
-end
-
--- the master volume set elsewhere (the options, the volume keys); not what "mute when offscreen" turns it down to
-function widget:SettingChanged(key, value)
-	if key == "snd_volmaster" and volume ~= value then
-		local options = WG.options
-		if not (options and options.masterVolumeMuted and options.masterVolumeMuted()) then
-			volume = value
-			updateDrawing = true
-		end
-	end
-end
-
-local function drawMusicToolbar()
-	drawBackground()
-	local mx, my = spGetMouseState()
-	mouseover = not (WG.topbar and WG.topbar.showingQuit())
-		and math_isInRect(mx, my, left, bottom, right, top)
-	if updateDrawing then
-		layoutMusicControls()
-		updateDrawing = false
-	end
-	if mouseover and totalTime > 0 then
-		local progress = math.max(0, math.min(1, playedTime / totalTime))
-		glColor(1, 1, 1, 0.12)
-		gl.Rect(left + 2 * widgetScale, bottom + 2 * widgetScale,
-			left + (right - left - 4 * widgetScale) * progress + 2 * widgetScale, bottom + 4 * widgetScale)
-	end
-	local playingTrack = playing and volume > 0 and playedTime < totalTime
-	S.cachedPaint(S.paintOwner and S.paintOwner.paintCache, "musicControls", drawContent,
-		buttons.playpause, buttons.musicvolume[5], buttons.volume[5], playing, playingTrack, mouseover, draggingSlider, UiSlider, UiSliderKnob)
-	drawScrollingTrackName()
-	glColor(1, 1, 1, 1)
-end
-
-function __spectator_music_PlayNewTrack(paused)
-	if isChangingTrack then
-		return
-	end
-	isChangingTrack = true
-	lastTrackAttemptTime = spGetTimer()
-	streamTimePollTimer = STREAM_TIME_POLL_INTERVAL -- read the new stream's times on the next Update
-
-	if Spring.GetConfigInt("music", 1) ~= 1 then
-		isChangingTrack = false
-		return
-	end
-	if (not paused) and spGetGameFrame() > 1 then
-		deviceLostSafetyCheck = deviceLostSafetyCheck + 1
-	end
-	Spring.StopSoundStream()
-	fadeOutSkipTrack = false
-
-	if (not gameOver) and spGetGameFrame() > 1 then
-		fadeLevel = 0
-		fadeDirection = 1
-	else
-		-- Fade in only when game is in progress
-		fadeDirection = nil
-	end
-	currentTrack = nil
-	updateCurrentTrackCache(nil)
-	currentTrackList = nil
-
-	if gameOver then
-		currentTrackList = gameoverTracks
-		currentTrackListString = "gameOver"
-		if __spectator_music_gameOverState then
-			if __spectator_music_gameOverState == "victory" then
-				currentTrackList = victoryTracks
-				currentTrackListString = "victory"
-			elseif __spectator_music_gameOverState == "defeat" then
-				currentTrackList = defeatTracks
-				currentTrackListString = "defeat"
-			end
-		end
-		playedGameOverTrack = true
-	elseif bossHasSpawned then
-		currentTrackList = bossFightTracks
-		currentTrackListString = "bossFight"
-		playInterlude = false
-	elseif warMeter >= warHighLevel then
-		if
-			#eventWarHighTracks > 0
-			and songsSinceEvent
-				> mathRandom(math.max(0, 2 - #eventWarHighTracks), math.max(1, 5 - #eventWarHighTracks))
-		then
-			currentTrackList = eventWarHighTracks
-			currentTrackListString = "eventWarHigh"
-			songsSinceEvent = 0
-			playInterlude = true
-		else
-			currentTrackList = warhighTracks
-			currentTrackListString = "warHigh"
-			playInterlude = true
-		end
-	elseif warMeter >= warLowLevel then
-		if #__spectator_music_interludeTracks > 0 and playInterlude then
-			currentTrackList = __spectator_music_interludeTracks
-			currentTrackListString = "interlude"
-			playInterlude = false
-		elseif
-			#eventWarLowTracks > 0
-			and songsSinceEvent
-				> mathRandom(math.max(0, 2 - #eventWarLowTracks), math.max(1, 5 - #eventWarLowTracks))
-		then
-			currentTrackList = eventWarLowTracks
-			currentTrackListString = "eventWarLow"
-			songsSinceEvent = 0
-			if mathRandom() <= 0.25 and playInterlude == false then
-				playInterlude = true
-			else
-				playInterlude = false
-			end
-		else
-			currentTrackList = warlowTracks
-			currentTrackListString = "warLow"
-			if mathRandom() <= 0.5 and playInterlude == false then
-				playInterlude = true
-			else
-				playInterlude = false
-			end
-		end
-	else
-		if #__spectator_music_interludeTracks > 0 and playInterlude then
-			currentTrackList = __spectator_music_interludeTracks
-			currentTrackListString = "interlude"
-			playInterlude = false
-		elseif
-			#eventPeaceTracks > 0
-			and songsSinceEvent > mathRandom(math.max(0, 2 - #eventPeaceTracks), math.max(1, 5 - #eventPeaceTracks))
-		then
-			currentTrackList = eventPeaceTracks
-			currentTrackListString = "eventPeace"
-			songsSinceEvent = 0
-			if mathRandom() <= 0.375 and playInterlude == false then
-				playInterlude = true
-			else
-				playInterlude = false
-			end
-		else
-			currentTrackList = peaceTracks
-			currentTrackListString = "peace"
-			if mathRandom() <= 0.75 and playInterlude == false then
-				playInterlude = true
-			else
-				playInterlude = false
-			end
-		end
-	end
-
-	if not currentTrackList then
-		isChangingTrack = false
-		return
-	end
-
-	if #currentTrackList > 0 then
-		if currentTrackListString == "peace" then
-			currentTrack = currentTrackList[peaceTracksPlayCounter]
-			if peaceTracksPlayCounter < #peaceTracks then
-				peaceTracksPlayCounter = peaceTracksPlayCounter + 1
-			else
-				peaceTracksPlayCounter = 1
-			end
-		end
-		if currentTrackListString == "warHigh" then
-			currentTrack = currentTrackList[warhighTracksPlayCounter]
-			if warhighTracksPlayCounter < #warhighTracks then
-				warhighTracksPlayCounter = warhighTracksPlayCounter + 1
-			else
-				warhighTracksPlayCounter = 1
-			end
-		end
-		if currentTrackListString == "warLow" then
-			currentTrack = currentTrackList[warlowTracksPlayCounter]
-			if warlowTracksPlayCounter < #warlowTracks then
-				warlowTracksPlayCounter = warlowTracksPlayCounter + 1
-			else
-				warlowTracksPlayCounter = 1
-			end
-		end
-		if currentTrackListString == "interlude" then
-			currentTrack = currentTrackList[interludeTracksPlayCounter]
-			if interludeTracksPlayCounter < #__spectator_music_interludeTracks then
-				interludeTracksPlayCounter = interludeTracksPlayCounter + 1
-			else
-				interludeTracksPlayCounter = 1
-			end
-		end
-		if currentTrackListString == "bossFight" then
-			currentTrack = currentTrackList[bossFightTracksPlayCounter]
-			if bossFightTracksPlayCounter < #bossFightTracks then
-				bossFightTracksPlayCounter = bossFightTracksPlayCounter + 1
-			else
-				bossFightTracksPlayCounter = 1
-			end
-		end
-		if currentTrackListString == "eventPeace" then
-			currentTrack = currentTrackList[eventPeaceTracksPlayCounter]
-			if eventPeaceTracksPlayCounter < #eventPeaceTracks then
-				eventPeaceTracksPlayCounter = eventPeaceTracksPlayCounter + 1
-			else
-				eventPeaceTracksPlayCounter = 1
-			end
-		end
-		if currentTrackListString == "eventWarLow" then
-			currentTrack = currentTrackList[eventWarLowTracksPlayCounter]
-			if eventWarLowTracksPlayCounter < #eventWarLowTracks then
-				eventWarLowTracksPlayCounter = eventWarLowTracksPlayCounter + 1
-			else
-				eventWarLowTracksPlayCounter = 1
-			end
-		end
-		if currentTrackListString == "eventWarHigh" then
-			currentTrack = currentTrackList[eventWarHighTracksPlayCounter]
-			if eventWarHighTracksPlayCounter < #eventWarHighTracks then
-				eventWarHighTracksPlayCounter = eventWarHighTracksPlayCounter + 1
-			else
-				eventWarHighTracksPlayCounter = 1
-			end
-		end
-		if currentTrackListString == "gameOver" then
-			currentTrack = currentTrackList[gameoverTracksPlayCounter]
-		end
-		if currentTrackListString == "victory" then
-			currentTrack = currentTrackList[victoryTracksPlayCounter]
-		end
-		if currentTrackListString == "defeat" then
-			currentTrack = currentTrackList[defeatTracksPlayCounter]
-		end
-	elseif #currentTrackList == 0 then
-		return
-	end
-
-	if currentTrack then
-		updateCurrentTrackCache(currentTrack)
-		Spring.PlaySoundStream(currentTrack, 1)
-		playing = true
-
-		if string.find(currentTrackListString, "event") then
-			interruptionTime = 999999
-		else
-			interruptionTime = mathRandom(interruptionMinimumTime, interruptionMaximumTime)
-			songsSinceEvent = songsSinceEvent + 1
-		end
-
-		if fadeDirection then
-			setMusicVolume(fadeLevel)
-		else
-			setMusicVolume(100)
-		end
-	end
-
-	updateDrawing = true
-	isChangingTrack = false
-end
-
-function widget:UnitDamaged(unitID, unitDefID, _, damage)
-	if damage > 1 then
-		warMeterResetTimer = 0
-		local curHealth, maxHealth = Spring.GetUnitHealth(unitID)
-		if maxHealth and damage > maxHealth then
-			warMeter = mathCeil(warMeter + maxHealth)
-		else
-			warMeter = mathCeil(warMeter + damage)
-		end
-	end
-end
-
-function widget:GameProgress(n)
-	-- happens every 150 frames
-	serverFrame = n
-end
-
-function widget:GameFrame(n)
-	gameFrame = n
-	if n % 1800 == 0 then
-		deviceLostSafetyCheck = 0
-	end
-
-	updateFade()
-
-	if gameOver and not playedGameOverTrack then
-		getFadeSpeed = getFastFadeSpeed
-		fadeOutSkipTrack = true
-		fadeDirection = -5
-	end
-
-	if warMeter > 0 then
-		if n % 30 == 15 then
-			warMeter = mathFloor(warMeter - (warMeter * 0.04))
-			if warMeter > warHighLevel * 3 then
-				warMeter = warHighLevel * 3
-			end
-			warMeterResetTimer = warMeterResetTimer + 1
-			if warMeterResetTimer > warMeterResetTime then
-				warMeter = 0
-			end
-		end
-	end
-
-	if n % 30 == 15 then
-		if isRaptors then
-			local raptorQueenAnger = spGetGameRulesParam("raptorQueenAnger") or 0
-			if raptorQueenAnger > 60 and warMeter < warHighLevel + 1 then
-				warMeter = warHighLevel + 1
-			elseif raptorQueenAnger > 20 and warMeter < warLowLevel + 1 then
-				warMeter = warLowLevel + 1
-			end
-		elseif isScavengers then
-			local scavBossAnger = spGetGameRulesParam("scavBossAnger") or 0
-			if scavBossAnger > 60 and warMeter < warHighLevel + 1 then
-				warMeter = warHighLevel + 1
-			elseif scavBossAnger > 20 and warMeter < warLowLevel + 1 then
-				warMeter = warLowLevel + 1
-			end
-		end
-
-		local bossFightStarted = spGetGameRulesParam("BossFightStarted") or 0
-		if bossFightStarted == 1 then
-			bossHasSpawned = true
-		else
-			bossHasSpawned = false
-		end
-		if deviceLostSafetyCheck >= 3 then
-			return
-		end
-
-		if not __spectator_music_appliedSpectatorThresholds and spGetSpectatingState() == true then
-			applySpectatorThresholds()
-		end
-
-		local musicVolume = getMusicVolume()
-
-		if not gameOver then
-			if playedTime > 0 and totalTime > 0 then -- music is playing
-				if not fadeDirection then
-					spSetSoundStreamVolume(musicVolume)
-					if
-						(bossHasSpawned and currentTrackListString ~= "bossFight")
-						or ((not bossHasSpawned) and currentTrackListString == "bossFight")
-					then
-						fadeDirection = -2
-						fadeOutSkipTrack = true
-					elseif
-						(interruptionEnabled and (playedTime >= interruptionTime) and gameFrame >= serverFrame - 300)
-						and (
-							(currentTrackListString == "intro" and n > 90)
-							or (currentTrackListString == "peace" and warMeter > (warHighLevel + warLowLevel) * 0.5) -- Peace in battle times, let's play some WarLow music at half of WarHigh threshold
-							or (currentTrackListString == "warLow" and warMeter > warHighLevel * 2) -- WarLow music is playing but battle intensity is very high, Let's switch to WarHigh at double of WarHigh threshold
-							or (currentTrackListString == "warHigh" and warMeter <= warLowLevel * 0.5) -- WarHigh music is playing, but it has been quite peaceful recently. Let's switch to peace music at 50% of WarLow threshold
-							or (currentTrackListString == "warLow" and warMeter <= warLowLevel * 0.25) -- WarLow music is playing, but it has been quite peaceful recently. Let's switch to peace music at 25% of WarLow threshold
-							or (currentTrackListString == "interlude" and warMeter > warHighLevel * 1.05)
-						)
-					then -- Interlude is playing but we're hitting WarHigh levels. Let's switch to WarHigh
-						fadeDirection = -2
-						fadeOutSkipTrack = true
-					elseif playedTime >= totalTime - 12 and useSoundtrackFades then
-						fadeDirection = -1
-					end
-				end
-			elseif
-				totalTime == 0
-				and (spDiffTimers(spGetTimer(), lastTrackAttemptTime) > 2.0)
-				and (not fadeDirection or not useSoundtrackFades)
-			then -- there's no music and not mid-transition (or fades are disabled)
-				__spectator_music_PlayNewTrack()
-			end
-		end
-	end
-end
-
-function widget:GameOver(winningAllyTeams)
-	gameOver = true
-	if __spectator_music_victoryConditionAllyID ~= 999 then
-		__spectator_music_gameOverState = "defeat"
-		for i = 1, #winningAllyTeams do
-			if winningAllyTeams[i] == __spectator_music_victoryConditionAllyID then
-				__spectator_music_gameOverState = "victory"
-			end
-		end
-	else
-		__spectator_music_gameOverState = "neutral"
-	end
-
-	if (not winningAllyTeams) or (winningAllyTeams and #winningAllyTeams == 0) then
-		__spectator_music_gameOverState = "neutral"
-	end
-end
-
-function widget:GetConfigData(data)
-	return {
-		curTrack = currentTrack,
-		showGUI = showGUI,
-	}
-end
-
-function widget:SetConfigData(data)
-	if spGetGameFrame() > 0 then
-		if data.curTrack ~= nil then
-			currentTrack = data.curTrack
-			updateCurrentTrackCache(currentTrack)
-		end
-	end
-	if data.showGUI ~= nil then
-		showGUI = data.showGUI
-	end
-end
-
---function widget:UnitCreated(_, _, _, builderID)
---end
-
---function widget:UnitFinished()
---end
-
---function widget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID, attackerDefID, attackerTeam, weaponDefID)
---end
-
-local musicWindow = {}
-local musicShell = S.windowShell
-local nativeMusic = { initialize = widget.Initialize, press = widget.MousePress,
-	move = widget.MouseMove, release = widget.MouseRelease, get = widget.GetConfigData, set = widget.SetConfigData,
-	shutdown = widget.Shutdown }
-
-updatePosition = function()
+local function updatePosition()
 	local width, height = Spring.GetViewGeometry()
+	vsy = height
 	local scale = math.min(Spring.GetConfigFloat("ui_scale", 1), width / 240)
 	if not musicWindow.x then
 		local area = WG.topbar and WG.topbar.GetButtonsPosition and WG.topbar.GetButtonsPosition()
@@ -4886,18 +3028,22 @@ updatePosition = function()
 end
 
 local function musicPosition()
-	if not updatePosition() then return end
+	if not backend or not showGUI or not backend.GetShowGui() or not updatePosition() then return end
 	return { top, left, bottom, right, widgetScale }
 end
 
 function widget:Initialize()
 	WG.scouterMusicWindow = { GetPosition = musicPosition }
-	nativeMusic.initialize(self)
+	connectBackend()
+end
+
+function widget:Update()
+	connectBackend()
 end
 
 function widget:IsAbove(x, y)
-	if not updatePosition() then return false end
-	return showGUI and x >= left and x <= right and y >= bottom and y <= top
+	if not backend or not showGUI or not backend.GetShowGui() or not updatePosition() then return false end
+	return x >= left and x <= right and y >= bottom and y <= top
 end
 
 function widget:GetTooltip(x, y)
@@ -4905,19 +3051,55 @@ function widget:GetTooltip(x, y)
 	return x <= left + 12 * widgetScale and "Drag to move music" or "Hover for audio controls. Right-drag to move music."
 end
 
+local function paintBackground(element, x1, y1, x2, y2)
+	element(x1, y1, x2, y2, 1, 0, 0, 1, 1, 1, 0, 1)
+end
+
 function widget:DrawScreen()
-	if not updatePosition() then return end
-	if not showGUI then return end
-	drawMusicToolbar()
+	if not backend or not showGUI or not backend.GetShowGui() or not updatePosition() then return end
+	font = WG.fonts.getFont()
+	local draw = WG.FlowUI.Draw
+	UiSlider, UiSliderKnob = draw.Slider, draw.SliderKnob
+	local name, active, elapsed, duration, master, music, revision = backend.GetPlaybackState()
+	if name ~= currentTrackDisplayName or revision ~= trackRevision then
+		currentTrackDisplayName, trackScrollStarted, trackRevision = name, os.clock(), revision
+	end
+	if master ~= volume or music ~= maxMusicVolume then updateDrawing = true end
+	playing, playedTime, totalTime, volume, maxMusicVolume = active, elapsed, duration, master, music
+	if updateDrawing then layoutMusicControls(); updateDrawing = false end
+	local mouseX, mouseY = Spring.GetMouseState()
+	mouseover = not (WG.topbar and WG.topbar.showingQuit and WG.topbar.showingQuit())
+		and mouseX >= left and mouseX <= right and mouseY >= bottom and mouseY <= top
+	local flow = WG.FlowUI
+	S.cachedPaint(self.paintCache, "musicBackground", paintBackground, draw.Element, left, bottom, right, top,
+		flow.vsx, flow.vsy, flow.scale, flow.elementPadding, flow.elementCorner, flow.tileSize, flow.tileOpacity, flow.opacity)
+	if mouseover and totalTime > 0 then
+		local progress = math.max(0, math.min(1, playedTime / totalTime))
+		glColor(1, 1, 1, 0.12)
+		gl.Rect(left + 2 * widgetScale, bottom + 2 * widgetScale,
+			left + (right - left - 4 * widgetScale) * progress + 2 * widgetScale, bottom + 4 * widgetScale)
+	end
+	local playingTrack = playing and volume > 0 and playedTime < totalTime
+	S.cachedPaint(self.paintCache, "musicControls", drawContent, buttons.playpause, buttons.musicvolume[5], buttons.volume[5],
+		playing, playingTrack, mouseover, draggingSlider, UiSlider, UiSliderKnob)
+	drawScrollingTrackName()
 	S.recordWindow(self, left, bottom, right, top, bottom)
 	S.drawCornerGrips(left, bottom, right, widgetScale)
 	gl.Texture(false); gl.Color(0.65, 0.67, 0.7, 0.8)
 	for i = 1, 3 do
 		gl.Rect(left + 3 * widgetScale, (bottom + top) / 2 + (i * 3 - 6) * widgetScale,
 			left + 9 * widgetScale, (bottom + top) / 2 + (i * 3 - 5) * widgetScale)
-		
 	end
 	gl.Color(1, 1, 1, 1)
+end
+
+local function overButton(rect, x, y, margin)
+	return x >= rect[1] - margin and x <= rect[3] + margin and y >= rect[2] and y <= rect[4]
+end
+
+local function moveFader(x)
+	local rect = buttons[draggingSlider]
+	backend.SetFaderPosition(draggingSlider, math.max(0, math.min(1, (x - rect[1]) / (rect[3] - rect[1]))))
 end
 
 function widget:MousePress(x, y, button)
@@ -4928,12 +3110,24 @@ function widget:MousePress(x, y, button)
 		musicShell.beginResize(musicWindow, x, y, (top - bottom) / baseScale, baseScale)
 		return true
 	end
-	if updateDrawing then layoutMusicControls(); updateDrawing = false end
+	if not buttons.playpause then return false end
 	if button == 3 or (button == 1 and (x <= left + 12 * widgetScale or x >= buttons.volume[3] + 4 * widgetScale)) then
 		musicShell.beginDrag(musicWindow, x, y)
 		return true
 	end
-	return nativeMusic.press(self, x, y, button)
+	if button ~= 1 then return false end
+	local margin = 3.3 * widgetScale
+	if overButton(buttons.musicvolume, x, y, margin) then
+		draggingSlider = "musicvolume"
+	elseif overButton(buttons.volume, x, y, margin) then
+		draggingSlider = "volume"
+	elseif overButton(buttons.playpause, x, y, 0) then
+		backend.TogglePlayback()
+	elseif overButton(buttons.next, x, y, 0) then
+		backend.NextTrack()
+	end
+	if draggingSlider then moveFader(x) end
+	return true
 end
 
 function widget:MouseMove(x, y)
@@ -4942,8 +3136,9 @@ function widget:MouseMove(x, y)
 		musicShell.move(musicWindow, self, x, y, 210, 22, 280, 26)
 		updatePosition()
 		if resizing then return true end
-	else
-		return nativeMusic.move(self, x, y)
+	elseif draggingSlider and backend then
+		moveFader(x)
+		return true
 	end
 end
 
@@ -4952,17 +3147,17 @@ function widget:MouseRelease(x, y, button)
 		musicShell.release(musicWindow)
 		return true
 	end
-	return nativeMusic.release(self, x, y, button)
+	draggingSlider = nil
 end
 
 function widget:GetConfigData()
-	local config = nativeMusic.get(self)
+	local config = { showGUI = showGUI }
 	config.scouterWindow = { x = musicWindow.x, y = musicWindow.y, width = musicWindow.width, height = musicWindow.height }
 	return config
 end
 
 function widget:SetConfigData(config)
-	nativeMusic.set(self, config)
+	showGUI = config.showGUI ~= false
 	local saved = config.scouterWindow
 	if type(saved) == "table" and type(saved.x) == "number" and type(saved.y) == "number" then
 		musicWindow.x, musicWindow.y, musicWindow.width = saved.x, saved.y, math.max(210, tonumber(saved.width) or 240)
@@ -4972,531 +3167,34 @@ end
 
 function widget:Shutdown()
 	WG.scouterMusicWindow = nil
-	return nativeMusic.shutdown(self)
+	if backend then backend.SetExternalToolbar(false) end
+	backend = nil
 end
 
 return widget
 end
 
-S.privateGlobals.camera = { "__spectator_camera__", "__spectator_camera_buttonHovered", "__spectator_camera_uiTex", "__spectator_camera_uiTexLeftExtra", "__spectator_camera_uiTexTopExtra", "__spectator_camera_updateDrawing" }
-S.clearGlobals.camera = function()
-	__spectator_camera__ = nil
-	__spectator_camera_buttonHovered = nil
-	__spectator_camera_uiTex = nil
-	__spectator_camera_uiTexLeftExtra = nil
-	__spectator_camera_uiTexTopExtra = nil
-	__spectator_camera_updateDrawing = nil
-end
-
--- Bundled BAR component: camera_player_tv.lua
 S.factories.camera = function(widget)
+local backend, legacySettings
+local viewButton, cameraButton, tvButton
+local playerView, tracking, tvLabel
 
-function widget:GetInfo()
-	return {
-		name = "Player-TV",
-		desc = "Automatically tracks players camera, (shows player-switch countdown on top of the playerlist)",
-		author = "Floris",
-		date = "January 2018",
-		license = "GNU GPL, v2 or later",
-		layer = -2,
-		enabled = true,
-	}
-end
-
--- Localized functions for performance
-local mathFloor = math.floor
-local mathRandom = math.random
-local tableSort = table.sort
-
--- Localized Spring API for performance
-local spGetGameFrame = Spring.GetGameFrame
-local spGetMyTeamID = Spring.GetLocalTeamID
-local spGetMouseState = Spring.GetMouseState
-local spGetViewGeometry = Spring.GetViewGeometry
-local spGetSpectatingState = Spring.GetSpectatingState
-local spGetPlayerList = Spring.GetPlayerList
-local spGetTeamInfo = Spring.GetTeamInfo
-
---[[ Commands
-	/playerview #playerID		(playerID is optional)
-	/playertv #playerID			(playerID is optional)
-	/playercamera
-]]
---
-
-local displayPlayername = true
-local alwaysDisplayName = true
-local playerChangeDelay = 40
-local widgetHeight = 22
-
-local parentPos = {}
-local drawlistsCountdown = {}
-local drawlistsPlayername = {}
-local fontSize = 12 -- countdown font
-local top, left, bottom, right = 0, 0, 0, 0
-local rejoining = false
-local initGameframe = spGetGameFrame()
-local prevOrderID = 1
-
-local currentTrackedPlayer
-local playersTS = {}
-local nextTrackingPlayerChange = os.clock() - 200
-
-local tsOrderedPlayers = {}
-
-local teamList = Spring.GetTeamList()
-local isSpec, fullview = spGetSpectatingState()
-local myTeamID = spGetMyTeamID()
-local myTeamPlayerID = select(2, Spring.GetTeamInfo(myTeamID))
-local vsx, vsy = spGetViewGeometry()
-local widgetScale = (0.7 + (vsx * vsy / 5000000))
-
-local toggled = false
-local toggled2 = not fullview
-local drawlist = {}
-local desiredLosmodeChanged = 0
-local showTrackingButtons = true
-local playerStateDirty = false
-local playerNameDrawlistsDirty = false
-
-local math_isInRect = math.isInRect
-
-local playersList = spGetPlayerList()
-local spGetTeamColor = Spring.GetTeamColor
-local spGetPlayerInfo = Spring.GetPlayerInfo
-
-local ColorIsDark = BAR.Utilities.Color.ColorIsDark
-
-local aiTeams = {}
-local teamColorKeys = {}
-for i = 1, #teamList do
-	local r, g, b, __spectator_camera__ = spGetTeamColor(teamList[i])
-	teamColorKeys[teamList[i]] = r .. "_" .. g .. "_" .. b
-	local __spectator_camera__, __spectator_camera__, __spectator_camera__, isAiTeam = Spring.GetTeamInfo(teamList[i], false)
-	if isAiTeam then
-		aiTeams[teamList[i]] = true
+local function connectBackend()
+	local playerTV = WG.playertv
+	if playerTV == backend then return end
+	if backend then backend.SetExternalToolbar(false) end
+	backend = nil
+	if not playerTV or not playerTV.SetExternalToolbar or not playerTV.GetToolbarState
+		or not playerTV.TogglePlayerView or not playerTV.TogglePlayerCamera or not playerTV.TogglePlayerTV then return end
+	backend = playerTV
+	backend.SetExternalToolbar(true)
+	if legacySettings and backend.RestoreToolbarSettings then
+		backend.RestoreToolbarSettings(legacySettings)
+		legacySettings = nil
 	end
 end
 
-local font, font2, lockPlayerID, prevLockPlayerID, toggleButton, toggleButton2, toggleButton3, scheduledSpecFullView, desiredLosmode
-local RectRound, elementCorner, bgpadding
-
-local anonymousMode = Spring.GetModOptions().teamcolors_anonymous_mode
-local anonymousTeamColor = {
-	Spring.GetConfigInt("anonymousColorR", 255) / 255,
-	Spring.GetConfigInt("anonymousColorG", 0) / 255,
-	Spring.GetConfigInt("anonymousColorB", 0) / 255,
-}
-
-local function comparePlayerTs(a, b)
-	return a[1] > b[1]
-end
-
-local function tsOrderPlayers()
-	local prevCount = #tsOrderedPlayers
-	local count = 0
-	for i = 1, #playersList do
-		local playerID = playersList[i]
-		local playerTs = playersTS[playerID]
-		if playerTs then
-			local __spectator_camera__, __spectator_camera__, spec, __spectator_camera__ = spGetPlayerInfo(playerID, false)
-			if not spec then
-				count = count + 1
-				local orderedPlayer = tsOrderedPlayers[count]
-				if orderedPlayer then
-					orderedPlayer[1] = playerTs
-					orderedPlayer[2] = playerID
-				else
-					tsOrderedPlayers[count] = { playerTs, playerID }
-				end
-			end
-		end
-	end
-	for i = count + 1, prevCount do
-		tsOrderedPlayers[i] = nil
-	end
-	tableSort(tsOrderedPlayers, comparePlayerTs)
-end
-
-local function updateTrackingButtonAvailability()
-	local humanPlayers = 0
-	playersList = spGetPlayerList()
-	for i = 1, #playersList do
-		local playerID = playersList[i]
-		local __spectator_camera__, __spectator_camera__, spec, team = spGetPlayerInfo(playerID, false)
-		if not spec then
-			local isDestroyable, isDead = select(3, spGetTeamInfo(team, false))
-			if not isDestroyable and not isDead then
-				humanPlayers = humanPlayers + 1
-			end
-		end
-	end
-	showTrackingButtons = humanPlayers > 0
-	return humanPlayers
-end
-
-local function refreshPlayerState()
-	local prevTeamID = myTeamID
-	local prevTeamPlayerID = myTeamPlayerID
-	local prevIsSpec = isSpec
-	local prevFullview = fullview
-	myTeamID = spGetMyTeamID()
-	myTeamPlayerID = select(2, spGetTeamInfo(myTeamID))
-	isSpec, fullview = spGetSpectatingState()
-	if
-		prevTeamID ~= myTeamID
-		or prevTeamPlayerID ~= myTeamPlayerID
-		or prevIsSpec ~= isSpec
-		or prevFullview ~= fullview
-	then
-		__spectator_camera_updateDrawing = true
-		playerNameDrawlistsDirty = true
-	end
-	local prevShowTrackingButtons = showTrackingButtons
-	updateTrackingButtonAvailability()
-	if prevShowTrackingButtons ~= showTrackingButtons then
-		if not showTrackingButtons then
-			toggled = false
-			lockPlayerID = nil
-			prevLockPlayerID = nil
-		end
-		__spectator_camera_updateDrawing = true
-	end
-	tsOrderPlayers()
-end
-
-local function clearPlayernameDrawlists()
-	local cleared = false
-	for name, playernameDrawlist in pairs(drawlistsPlayername) do
-		gl.DeleteList(playernameDrawlist)
-		drawlistsPlayername[name] = nil
-		cleared = true
-	end
-	return cleared
-end
-
-local function GetSkill(playerID)
-	local customtable = select(11, spGetPlayerInfo(playerID)) -- player custom table
-	local tsMu = customtable.skill
-	return tsMu and tonumber(tsMu:match("-?%d+%.?%d*")) or 0
-end
-
-local function SelectTrackingPlayer(playerID)
-	local newTrackedPlayer
-	local active = false
-	local spec = false
-	if playerID then
-		__spectator_camera__, active, spec = spGetPlayerInfo(playerID, false)
-	end
-
-	if playerID and not spec and active then
-		newTrackedPlayer = playerID
-	else
-		local highestTs = 0
-		for __spectator_camera__, playerID in ipairs(playersList) do
-			local __spectator_camera__, active, spec = spGetPlayerInfo(playerID, false)
-			if not spec and active then
-				if playersTS[playerID] ~= nil and playersTS[playerID] > highestTs + mathRandom(-10, 10) then
-					highestTs = playersTS[playerID]
-					newTrackedPlayer = playerID
-				end
-			end
-		end
-	end
-
-	if newTrackedPlayer ~= nil and newTrackedPlayer ~= currentTrackedPlayer then
-		currentTrackedPlayer = newTrackedPlayer
-
-		if WG.lockcamera ~= nil and WG.lockcamera.SetPlayerID ~= nil then
-			WG.lockcamera.SetPlayerID(currentTrackedPlayer)
-		end
-	end
-end
-
-local function createCountdownLists()
-	for i = 1, #drawlistsCountdown do
-		gl.DeleteList(drawlistsCountdown[i])
-	end
-	drawlistsCountdown = {}
-	local i = 0
-	local rightPadding = 10 * widgetScale
-	while i < playerChangeDelay do
-		drawlistsCountdown[i] = gl.CreateList(function()
-			font:Begin()
-			font:SetOutlineColor(0.15, 0.15, 0.15, 1)
-			font:SetTextColor(0, 0, 0, 0.6)
-			font:Print(
-				i,
-				right - rightPadding - (0.7 * widgetScale),
-				bottom + (widgetHeight * 1.2 * widgetScale),
-				fontSize * widgetScale,
-				"rn"
-			)
-			font:Print(
-				i,
-				right - rightPadding + (0.7 * widgetScale),
-				bottom + (widgetHeight * 1.2 * widgetScale),
-				fontSize * widgetScale,
-				"rn"
-			)
-			font:SetTextColor(0.88, 0.88, 0.88, 1)
-			font:Print(
-				i,
-				right - rightPadding,
-				bottom + (widgetHeight * 1.22 * widgetScale),
-				fontSize * widgetScale,
-				"rn"
-			)
-			font:End()
-		end)
-		i = i + 1
-	end
-end
-
-local function updatePosition()
-	local prevPos = parentPos
-	local hud = WG.spectatorHUD
-	local slot = hud and hud.GetHeaderSlot and hud.GetHeaderSlot("camera")
-	if slot then
-		parentPos = slot
-	elseif WG.displayinfo ~= nil then
-		parentPos = WG.displayinfo.GetPosition() -- returns {top,left,bottom,right,widgetScale}
-	elseif WG.unittotals ~= nil then
-		parentPos = WG.unittotals.GetPosition() -- returns {top,left,bottom,right,widgetScale}
-	elseif WG.music ~= nil then
-		parentPos = WG.music.GetPosition() -- returns {top,left,bottom,right,widgetScale}
-	elseif WG.advplayerlist_api ~= nil then
-		parentPos = WG.advplayerlist_api.GetPosition() -- returns {top,left,bottom,right,widgetScale}
-	else
-		local scale = (vsy / 880) * (1 + (Spring.GetConfigFloat("ui_scale", 1) - 1) / 1.25)
-		parentPos = { 0, vsx - (220 * scale), 0, vsx, scale }
-	end
-	if parentPos[5] ~= nil then
-		left = parentPos[2]
-		bottom = slot and slot[3] or parentPos[1]
-		right = parentPos[4]
-		top = slot and slot[1] or parentPos[1] + mathFloor(widgetHeight * parentPos[5])
-		widgetScale = parentPos[5]
-		if
-			prevPos[1] == nil
-			or prevPos[1] ~= parentPos[1]
-			or prevPos[2] ~= parentPos[2]
-			or prevPos[4] ~= parentPos[4]
-			or prevPos[5] ~= parentPos[5]
-		then
-			widget:ViewResize()
-		end
-	end
-end
-
-function widget:GameStart()
-	isSpec, fullview = spGetSpectatingState()
-	nextTrackingPlayerChange = os.clock() - 0.3
-	tsOrderPlayers()
-	if isSpec and not rejoining and toggled then
-		SelectTrackingPlayer()
-	end
-	if isSpec or lockPlayerID then
-		__spectator_camera_updateDrawing = true
-	end
-end
-
-function widget:PlayerChanged(playerID)
-	playerStateDirty = true
-	if playerID == myTeamPlayerID then
-		playerNameDrawlistsDirty = true
-	end
-	if not rejoining then
-		if playerID == currentTrackedPlayer then
-			SelectTrackingPlayer()
-			__spectator_camera_updateDrawing = true
-		end
-	end
-end
-
-local function switchPlayerCam()
-	nextTrackingPlayerChange = os.clock() + playerChangeDelay
-	local tsOrderedPlayerCount = #tsOrderedPlayers
-	local scope = 1 + mathFloor(1 + tsOrderedPlayerCount / 1.33)
-	if tsOrderedPlayerCount <= 2 then
-		scope = 2
-	elseif tsOrderedPlayerCount <= 6 then
-		scope = 1 + mathFloor(1 + tsOrderedPlayerCount / 1.15)
-	elseif tsOrderedPlayerCount <= 10 then
-		scope = 1 + mathFloor(1 + tsOrderedPlayerCount / 1.22)
-	end
-	local orderID = mathRandom(1, scope)
-
-	local r = mathRandom()
-	orderID = 1 + mathFloor((r * (r * r)) * scope)
-	if orderID == prevOrderID then
-		-- prevent same player POV again
-		orderID = orderID - 1
-		if orderID < 1 then
-			orderID = 2
-		end
-	end
-	prevOrderID = orderID
-	if tsOrderedPlayers[orderID] then
-		SelectTrackingPlayer(tsOrderedPlayers[orderID][2])
-	end
-end
-
-local sec = 0.5
-local posCheckTimer = 0
-function widget:Update(dt)
-	if playerStateDirty then
-		playerStateDirty = false
-		refreshPlayerState()
-	end
-	if playerNameDrawlistsDirty then
-		playerNameDrawlistsDirty = false
-		if clearPlayernameDrawlists() then
-			__spectator_camera_updateDrawing = true
-		end
-	end
-
-	sec = sec + dt
-	if sec > 1 then
-		sec = 0
-
-		-- check if team colors have changed
-		local detectedChanges = false
-		for i = 1, #teamList do
-			local r, g, b, __spectator_camera__ = spGetTeamColor(teamList[i])
-			if teamColorKeys[teamList[i]] ~= r .. "_" .. g .. "_" .. b then
-				teamColorKeys[teamList[i]] = r .. "_" .. g .. "_" .. b
-				detectedChanges = true
-			end
-		end
-		if detectedChanges then
-			widget:ViewResize()
-		end
-	end
-
-	-- Throttle position updates.
-	posCheckTimer = posCheckTimer + dt
-	if posCheckTimer > 0.05 then
-		posCheckTimer = 0
-		local currentTeamID = spGetMyTeamID()
-		if currentTeamID ~= myTeamID then
-			myTeamID = currentTeamID
-			myTeamPlayerID = select(2, spGetTeamInfo(myTeamID))
-			__spectator_camera_updateDrawing = true
-		end
-		updatePosition()
-	end
-
-	-- non-spectator early exit: no buttons or tracking logic needed
-	if not isSpec and not lockPlayerID then
-		return
-	end
-
-	if scheduledSpecFullView ~= nil then
-		-- this is needed else the minimap/world doesn't update properly
-		Spring.SendCommands("specfullview")
-		scheduledSpecFullView = scheduledSpecFullView - 1
-		if scheduledSpecFullView == 0 then
-			scheduledSpecFullView = nil
-		end
-	end
-	if desiredLosmodeChanged + 0.3 > os.clock() then
-		if desiredLosmode ~= Spring.GetMapDrawMode() then
-			-- this is needed else the minimap/world doesn't update properly
-			Spring.SendCommands("togglelos")
-		end
-	end
-
-	local prevRejoining = rejoining
-	if WG.rejoin then
-		rejoining = WG.rejoin.showingRejoining()
-	end
-	if isSpec and toggled and spGetGameFrame() % 30 == 5 then
-		if rejoining and prevRejoining ~= rejoining then
-			SelectTrackingPlayer()
-		elseif rejoining and WG.lockcamera and WG.lockcamera.GetPlayerID() ~= nil then
-			WG.lockcamera.SetPlayerID()
-			nextTrackingPlayerChange = 0
-		end
-
-		if currentTrackedPlayer ~= nil and not rejoining then
-			local __spectator_camera__, active, spec = spGetPlayerInfo(currentTrackedPlayer, false)
-			if not active or spec then
-				SelectTrackingPlayer()
-			end
-		end
-	end
-	if not toggled2 and not fullview then
-		toggled2 = true
-		__spectator_camera_updateDrawing = true
-	elseif toggled2 and fullview then
-		toggled2 = false
-		__spectator_camera_updateDrawing = true
-	end
-
-	local mx, my = spGetMouseState()
-	local prevButtonHovered = __spectator_camera_buttonHovered
-	__spectator_camera_buttonHovered = nil
-	if math_isInRect(mx, my, left, bottom, right, top) then
-		if
-			showTrackingButtons
-			and not aiTeams[myTeamID]
-			and (isSpec or lockPlayerID)
-			and toggleButton ~= nil
-			and drawlist[2]
-			and math_isInRect(mx, my, toggleButton[1], toggleButton[2], toggleButton[3], toggleButton[4])
-		then
-			__spectator_camera_buttonHovered = 1
-		end
-		if
-			isSpec
-			and toggleButton2 ~= nil
-			and drawlist[3]
-			and math_isInRect(mx, my, toggleButton2[1], toggleButton2[2], toggleButton2[3], toggleButton2[4])
-		then
-			__spectator_camera_buttonHovered = 2
-		end
-		if
-			(isSpec and not lockPlayerID)
-			and not toggled
-			and toggleButton3 ~= nil
-			and drawlist[4]
-			and math_isInRect(mx, my, toggleButton3[1], toggleButton3[2], toggleButton3[3], toggleButton3[4])
-		then
-			__spectator_camera_buttonHovered = 3
-		end
-	end
-	if
-		(__spectator_camera_buttonHovered and __spectator_camera_buttonHovered ~= prevButtonHovered)
-		or (prevButtonHovered and prevButtonHovered ~= __spectator_camera_buttonHovered)
-	then
-		__spectator_camera_updateDrawing = true
-	end
-
-	if (isSpec or lockPlayerID) and not rejoining then
-		if WG.tooltip and not toggled and not lockPlayerID then
-			if __spectator_camera_buttonHovered and __spectator_camera_buttonHovered == 1 and not aiTeams[myTeamID] then
-				Spring.SetMouseCursor("cursornormal")
-				WG.tooltip.ShowTooltip("playertv", BAR.I18N("ui.playerTV.tooltip"))
-			end
-			if __spectator_camera_buttonHovered and __spectator_camera_buttonHovered == 2 then
-				Spring.SetMouseCursor("cursornormal")
-				WG.tooltip.ShowTooltip("playertv", BAR.I18N("ui.playerTV.playerViewTooltip"))
-			end
-			if __spectator_camera_buttonHovered and __spectator_camera_buttonHovered == 3 then
-				Spring.SetMouseCursor("cursornormal")
-				WG.tooltip.ShowTooltip("playertv", BAR.I18N("ui.playerTV.playerCameraTooltip"))
-			end
-		end
-
-		-- Player TV: switch player
-		if toggled and os.clock() > nextTrackingPlayerChange and spGetGameFrame() > initGameframe + 70 then
-			switchPlayerCam()
-		end
-	end
-end
-
-function S.paintCameraButton(button, buttonFont, l, b, r, t, label, active, ready, scale, maxSize)
+local function paintCameraButton(button, buttonFont, l, b, r, t, label, active, ready, scale, maxSize)
 	gl.Texture(false)
 	gl.Color(1, 1, 1, 1)
 	button(l, b, r, t)
@@ -5516,328 +3214,85 @@ end
 local function toolbarCameraButton(key, bounds, label, active, ready, scale)
 	local l, b, r, t = unpack(bounds)
 	local flow = WG.FlowUI
-	S.cachedPaint(S.paintOwner and S.paintOwner.paintCache, key, S.paintCameraButton,
-		flow.Draw.Button, font, l, b, r, t, label, active, ready, scale, S.headerTextSize(scale, 10) * scale,
+	S.cachedPaint(S.paintOwner and S.paintOwner.paintCache, key, paintCameraButton,
+		flow.Draw.Button, WG.fonts.getFont(), l, b, r, t, label, active, ready, scale, S.headerTextSize(scale, 10) * scale,
 		flow.vsx, flow.vsy, flow.scale, flow.buttonPadding, flow.elementCorner, flow.opacity)
 end
 
-local function toolbarCameraBounds()
+local function layoutButtons()
+	viewButton, cameraButton, tvButton = nil, nil, nil
+	if not backend then return end
 	local hud = WG.spectatorHUD
 	local slot = hud and hud.GetHeaderSlot("camera")
-	toggleButton, toggleButton2, toggleButton3 = nil, nil, nil
-	if not slot or not isSpec then return end
-	if WG.lockcamera and (not lockPlayerID or nextTrackingPlayerChange < os.clock()) then
-		lockPlayerID = WG.lockcamera.GetPlayerID()
+	if not slot then return end
+	local spectator, view, showTV, showCamera, active, label = backend.GetToolbarState()
+	if not spectator then return end
+	playerView, tracking, tvLabel = view, active, label
+	local top, left, bottom, right, scale = unpack(slot)
+	if showTV then
+		tvButton = { right - 56 * scale, bottom, right, top }
+		right = right - 60 * scale
 	end
-	local t, l, b, r, scale = unpack(slot)
-	local showTV = showTrackingButtons and not aiTeams[myTeamID]
-	local showCamera = showTV and not toggled and not lockPlayerID
-	if showTV then toggleButton = { r - 56 * scale, b, r, t }; r = r - 60 * scale end
-	if showCamera then toggleButton3 = { r - 94 * scale, b, r, t }; r = r - 98 * scale end
-	toggleButton2 = { math.max(l, r - 86 * scale), b, r, t }
+	if showCamera then
+		cameraButton = { right - 94 * scale, bottom, right, top }
+		right = right - 98 * scale
+	end
+	viewButton = { math.max(left, right - 86 * scale), bottom, right, top }
 	return scale
 end
 
-function widget:DrawScreen()
-	local scale = toolbarCameraBounds()
-	if not scale then return end
-	toolbarCameraButton("playerView", toggleButton2, BAR.I18N(toggled2 and "ui.playerTV.globalView" or "ui.playerTV.playerView"), toggled2, false, scale)
-	if toggleButton3 then
-		toolbarCameraButton("playerCamera", toggleButton3, BAR.I18N("ui.playerTV.playerCamera"), false, false, scale)
-	end
-	if toggleButton then
-		local active = toggled or lockPlayerID
-		local label = not active and "ui.playerTV.playerTV"
-			or (nextTrackingPlayerChange - os.clock() > -1 and "ui.playerTV.cancelPlayerTV" or "ui.playerTV.cancelCamera")
-		toolbarCameraButton("playerTV", toggleButton, BAR.I18N(label), not not active, not active, scale)
-	end
-end
-
-local function togglePlayerTV(state)
-	if not showTrackingButtons or aiTeams[myTeamID] then
-		toggled = false
-		__spectator_camera_updateDrawing = true
-		return
-	end
-	prevOrderID = nil
-	currentTrackedPlayer = nil
-	if (state ~= nil and not state) or toggled or lockPlayerID then
-		toggled = false
-		toggled2 = false
-		if WG.lockcamera then
-			WG.lockcamera.SetPlayerID()
-		end
-		nextTrackingPlayerChange = 0
-		lockPlayerID = nil
-		prevLockPlayerID = nil
-		__spectator_camera_updateDrawing = true
-	elseif not rejoining then
-		toggled = true
-		toggled2 = true
-		if WG.lockcamera and WG.lockcamera.SetLosMode then
-			WG.lockcamera.SetLosMode("los")
-		end
-		switchPlayerCam()
-		__spectator_camera_updateDrawing = true
-	end
-end
-
-local function togglePlayerCamera()
-	prevOrderID = nil
-	currentTrackedPlayer = nil
-	toggled2 = true
-	if WG.lockcamera then
-		WG.lockcamera.SetPlayerID(myTeamPlayerID)
-	end
-	prevLockPlayerID = nil
-	lockPlayerID = nil
-	__spectator_camera_updateDrawing = true
-end
-
-local function togglePlayerView(state)
-	prevOrderID = nil
-	currentTrackedPlayer = nil
-	toggled2 = (state ~= nil and state or not toggled2)
-	if not toggled2 then
-		-- global viewpoint
-		if not fullview then
-			Spring.SendCommands("specfullview")
-		end
-		if WG.lockcamera and WG.lockcamera.SetLosMode then
-			WG.lockcamera.SetLosMode("normal")
-		elseif Spring.GetMapDrawMode() == "los" then
-			Spring.SendCommands("togglelos")
-		end
-	else
-		-- player viewpoint
-		if fullview then
-			scheduledSpecFullView = 2 -- this is needed else the minimap/world doesn't update properly
-			Spring.SendCommands("specfullview")
-		end
-		if WG.lockcamera and WG.lockcamera.SetLosMode then
-			WG.lockcamera.SetLosMode("los")
-		elseif Spring.GetMapDrawMode() ~= "los" then
-			desiredLosmode = "los"
-			desiredLosmodeChanged = os.clock()
-		end
-	end
-	__spectator_camera_updateDrawing = true
-end
-
-local function playerviewCmd(__spectator_camera__, __spectator_camera__, params)
-	if params[1] then
-		local playerID = tonumber(params[1])
-		local teamID = select(4, spGetPlayerInfo(playerID))
-		if teamID then
-			Spring.SendCommands("specteam " .. teamID)
-		end
-	end
-	togglePlayerView()
-end
-
-local function playercameraCmd(__spectator_camera__, __spectator_camera__, params)
-	togglePlayerCamera()
-end
-
-local function playertvCmd(__spectator_camera__, __spectator_camera__, params)
-	if params[1] then
-		local playerID = tonumber(params[1])
-		local teamID = select(4, spGetPlayerInfo(playerID))
-		if teamID and WG.lockcamera and WG.lockcamera.SetPlayerID then
-			Spring.SendCommands("specteam " .. teamID)
-			WG.lockcamera.SetPlayerID(playerID)
-		else
-			togglePlayerTV()
-		end
-	else
-		togglePlayerTV()
-	end
+local function overButton(button, x, y)
+	return button and x >= button[1] and x <= button[3] and y >= button[2] and y <= button[4]
 end
 
 function widget:Initialize()
-	widget:ViewResize()
-	isSpec, fullview = spGetSpectatingState()
-
-	if isSpec and not fullview then
-		toggled2 = true
-	end
-	if WG.advplayerlist_api == nil then
-		widget._handler:RemoveWidget()
-		return
-	end
-
-	for __spectator_camera__, playerID in ipairs(playersList) do
-		local __spectator_camera__, __spectator_camera__, spec, __spectator_camera__ = spGetPlayerInfo(playerID, false)
-		if not spec then
-			playersTS[playerID] = GetSkill(playerID)
-		end
-	end
-	updateTrackingButtonAvailability()
-	if not showTrackingButtons then
-		toggled = false
-		lockPlayerID = nil
-		prevLockPlayerID = nil
-	end
-	-- if humanPlayers == 0 then
-	-- 	widget._handler:RemoveWidget()
-	-- 	return
-	-- end
-
-	tsOrderPlayers()
-
-	updatePosition()
-	WG.playertv = {}
-	---Where the PlayerTV panel sits, so a neighbour can stack against it.
-	---@return DockedPanelPosition position
-	WG.playertv.GetPosition = function()
-		return WG.spectatorHUD.GetHeaderSlot("camera") or { top, left, bottom, right, widgetScale }
-	end
-	WG.playertv.isActive = function()
-		return (toggled and isSpec)
-	end
-	WG.playertv.GetPlayerChangeDelay = function()
-		return playerChangeDelay
-	end
-	WG.playertv.SetPlayerChangeDelay = function(value)
-		playerChangeDelay = value
-		createCountdownLists()
-	end
-	WG.playertv.GetAlwaysDisplayName = function()
-		return alwaysDisplayName
-	end
-	WG.playertv.SetAlwaysDisplayName = function(value)
-		alwaysDisplayName = value
-	end
-
-	widget._handler:AddAction("playerview", playerviewCmd, nil, "t")
-	widget._handler:AddAction("playercamera", playercameraCmd, nil, "t")
-	widget._handler:AddAction("playertv", playertvCmd, nil, "t")
+	connectBackend()
 end
 
-function widget:MousePress(mx, my, mb)
-	toolbarCameraBounds()
-	if isSpec or lockPlayerID then
-		-- player tv
-		if
-			showTrackingButtons
-			and not aiTeams[myTeamID]
-			and isSpec
-			and toggleButton ~= nil
-			and math_isInRect(mx, my, toggleButton[1], toggleButton[2], toggleButton[3], toggleButton[4])
-		then
-			if mb == 1 then
-				togglePlayerTV()
-			end
-			return true
-		end
-		-- player viewpoint
-		if
-			isSpec
-			and toggleButton2 ~= nil
-			and math_isInRect(mx, my, toggleButton2[1], toggleButton2[2], toggleButton2[3], toggleButton2[4])
-		then
-			isSpec, fullview = spGetSpectatingState()
-			if mb == 1 then
-				togglePlayerView()
-			end
-			return true
-		end
-		-- player camera
-		if
-			showTrackingButtons
-			and (isSpec or lockPlayerID)
-			and toggleButton3 ~= nil
-			and math_isInRect(mx, my, toggleButton3[1], toggleButton3[2], toggleButton3[3], toggleButton3[4])
-		then
-			isSpec, fullview = spGetSpectatingState()
-			if mb == 1 then
-				togglePlayerCamera()
-			end
-			return true
-		end
+function widget:Update()
+	connectBackend()
+end
+
+function widget:DrawScreen()
+	local scale = layoutButtons()
+	if not scale then return end
+	toolbarCameraButton("playerView", viewButton, BAR.I18N(playerView and "ui.playerTV.globalView" or "ui.playerTV.playerView"),
+		playerView, false, scale)
+	if cameraButton then
+		toolbarCameraButton("playerCamera", cameraButton, BAR.I18N("ui.playerTV.playerCamera"), false, false, scale)
+	end
+	if tvButton then
+		toolbarCameraButton("playerTV", tvButton, BAR.I18N(tvLabel), tracking, not tracking, scale)
 	end
 end
 
-function widget:ViewResize()
-	vsx, vsy = spGetViewGeometry()
+function widget:IsAbove(x, y)
+	layoutButtons()
+	return overButton(viewButton, x, y) or overButton(cameraButton, x, y) or overButton(tvButton, x, y)
+end
 
-	bgpadding = WG.FlowUI.elementPadding
-	elementCorner = WG.FlowUI.elementCorner
-	RectRound = WG.FlowUI.Draw.RectRound
+function widget:MousePress(x, y, button)
+	layoutButtons()
+	local toggle
+	if overButton(tvButton, x, y) then toggle = backend.TogglePlayerTV
+	elseif overButton(viewButton, x, y) then toggle = backend.TogglePlayerView
+	elseif overButton(cameraButton, x, y) then toggle = backend.TogglePlayerCamera end
+	if not toggle then return false end
+	if button == 1 then toggle() end
+	return true
+end
 
-	font = WG.fonts.getFont()
-	font2 = WG.fonts.getFont(2, 2, 0.2, 3)
+function widget:SetConfigData(config)
+	if not config.usesNativePlayerTV then legacySettings = config end
+end
 
-	for i = 1, #drawlistsCountdown do
-		gl.DeleteList(drawlistsCountdown[i])
-	end
-	for i, v in pairs(drawlistsPlayername) do
-		gl.DeleteList(drawlistsPlayername[i])
-	end
-	drawlistsCountdown = {}
-	drawlistsPlayername = {}
-	for i = 1, #drawlist do
-		drawlist[i] = gl.DeleteList(drawlist[i])
-	end
-
-	if __spectator_camera_uiTex then
-		gl.DeleteTexture(__spectator_camera_uiTex)
-		__spectator_camera_uiTex = nil
-	end
-
-	__spectator_camera_updateDrawing = true
-
-	createCountdownLists()
+function widget:GetConfigData()
+	return legacySettings or { usesNativePlayerTV = true }
 end
 
 function widget:Shutdown()
-	for i = 1, #drawlistsCountdown do
-		gl.DeleteList(drawlistsCountdown[i])
-	end
-	for i, v in pairs(drawlistsPlayername) do
-		gl.DeleteList(drawlistsPlayername[i])
-	end
-	drawlistsCountdown = {}
-	drawlistsPlayername = {}
-	for i = 1, #drawlist do
-		gl.DeleteList(drawlist[i])
-	end
-	drawlist = {}
-	if __spectator_camera_uiTex then
-		gl.DeleteTexture(__spectator_camera_uiTex)
-		__spectator_camera_uiTex = nil
-	end
-	if toggled and WG.lockcamera then
-		WG.lockcamera.SetPlayerID()
-	end
-
-	widget._handler:RemoveAction("playerview")
-	widget._handler:RemoveAction("playercamera")
-	widget._handler:RemoveAction("playertv")
-end
-
-function widget:GetConfigData(data)
-	return {
-		toggled = toggled,
-		alwaysDisplayName = alwaysDisplayName,
-		playerChangeDelay = playerChangeDelay,
-	}
-end
-
-function widget:SetConfigData(data)
-	if spGetGameFrame() > 0 and data.toggled ~= nil then
-		toggled = data.toggled
-	end
-	if data.alwaysDisplayName ~= nil then
-		alwaysDisplayName = data.alwaysDisplayName
-	end
-	if data.playerChangeDelay then
-		playerChangeDelay = data.playerChangeDelay
-	end
-end
-
-function widget:LanguageChanged()
-	widget:ViewResize()
+	if backend then backend.SetExternalToolbar(false) end
+	backend = nil
 end
 
 return widget
@@ -15939,23 +13394,20 @@ local function drawTeamBars(teamBars, metrics, left, right, metricTop, label, fo
 	end
 end
 
-local function paneWidths()
-	if window.vertical then return 360, 480 end
+local function paneWidths(vertical)
+	if vertical then return 360, 480 end
 	return 720, 880
 end
 
 local function setVertical(enabled)
-	window.orientationSizes[window.vertical and "vertical" or "horizontal"] = { width = window.width, height = window.height }
-	window.vertical, window.offset = enabled, 0
-	local saved = window.orientationSizes[enabled and "vertical" or "horizontal"]
-	local _, referenceWidth = paneWidths()
-	window.width, window.height = saved and tonumber(saved.width) or referenceWidth, saved and tonumber(saved.height) or 92
+	local _, referenceWidth = paneWidths(enabled)
+	shell.setOrientation(window, enabled, referenceWidth, 92)
 	window.teamMenu = nil
 end
 
 local function layout()
 	local width, height = Spring.GetViewGeometry()
-	local minWidth, referenceWidth = paneWidths()
+	local minWidth, referenceWidth = paneWidths(window.vertical)
 	window.scale = math.min(Spring.GetConfigFloat("ui_scale", 1), width / minWidth)
 	window.w = math.min(width, math.max(minWidth, window.width) * window.scale)
 	window.fontSize = S.manualFontSizes.teamArmy or S.scaledFontSize(window.w / window.scale, math.min(height / window.scale, window.height), referenceWidth, 92, 11)
@@ -16056,15 +13508,7 @@ local function drawAdjust(label, font)
 		label(BAR.I18N(window.showLabels and "ui.scouter.labels_on" or "ui.scouter.labels_off", { default = window.showLabels and "Labels on" or "Labels off" }), window.left + 250 * scale, window.controlsTop - 18 * scale, 10, "oc")
 		local toggleY = window.controlsTop - 65 * scale
 		label(BAR.I18N("ui.scouter.team_armies_vertical", { default = "Vertical" }), window.left + 8 * scale, toggleY - 3 * scale, 10)
-		local toggleLeft = window.left + 94 * scale
-		local mx, my = Spring.GetMouseState()
-		if draw.Toggle then
-			draw.Toggle(toggleLeft, toggleY - 7 * scale, toggleLeft + 36 * scale, toggleY + 7 * scale,
-				window.vertical, mx >= toggleLeft and mx <= toggleLeft + 36 * scale and math.abs(my - toggleY) <= 7 * scale)
-		else
-			draw.Button(toggleLeft, toggleY - 9 * scale, toggleLeft + 36 * scale, toggleY + 9 * scale)
-			label(BAR.I18N(window.vertical and "ui.scouter.menu_on" or "ui.scouter.menu_off"), toggleLeft + 18 * scale, toggleY - 4 * scale, 9, "oc")
-		end
+		shell.drawOrientationToggle(draw, label, window.left + 94 * scale, toggleY, scale, window.vertical)
 		local a, b = selectedPair()
 		local rowScale = window.multiTeamScale
 		if draw.Button then
@@ -16339,7 +13783,7 @@ function widget:MouseMove(x, y)
 		local offset = window.teamScroller:drag(y, true); if offset then window.menuOffset = offset end
 	elseif S.dragContentScrollbar(window, x, y, true) then return true
 	else
-		local minWidth, referenceWidth = paneWidths()
+		local minWidth, referenceWidth = paneWidths(window.vertical)
 		shell.move(window, self, x, y, minWidth, 92, referenceWidth, 92)
 	end
 	layout()
@@ -16375,7 +13819,7 @@ function widget:SetConfigData(config)
 	if not config.layoutVersion and (savedHeight == 108 or savedHeight == 106) then savedHeight = 92 end
 	window.vertical = config.vertical ~= false
 	window.orientationSizes = type(config.orientationSizes) == "table" and config.orientationSizes or {}
-	local minWidth, referenceWidth = paneWidths()
+	local minWidth, referenceWidth = paneWidths(window.vertical)
 	window.width, window.height = math.max(minWidth, tonumber(config.width) or referenceWidth), math.max(92, savedHeight)
 	window.hidden = config.hidden == true
 	window.showLabels = config.showLabels ~= false
@@ -16489,18 +13933,15 @@ end
 
 local PLAYER_FONT_BASE = 15
 
-local function playerPaneWidths()
-	if panel.vertical then return 180, 440 end
+local function playerPaneWidths(vertical)
+	if vertical then return 180, 440 end
 	return 600, 760
 end
 
 local function setPlayerVertical(enabled)
-	panel.orientationSizes[panel.vertical and "vertical" or "horizontal"] = { width = panel.width, height = panel.height }
-	panel.vertical = enabled
-	local saved = panel.orientationSizes[enabled and "vertical" or "horizontal"]
-	local _, referenceWidth = playerPaneWidths()
-	panel.width, panel.height = saved and tonumber(saved.width) or referenceWidth, saved and tonumber(saved.height) or 360
-	panel.offset, panel.unitScroll.offset, dirty = 0, 0, true
+	local _, referenceWidth = playerPaneWidths(enabled)
+	shell.setOrientation(panel, enabled, referenceWidth, 360)
+	panel.unitScroll.offset, dirty = 0, true
 end
 
 local function rebuild()
@@ -16610,7 +14051,7 @@ end
 
 local function layout()
 	local width, height = Spring.GetViewGeometry()
-	local minWidth, referenceWidth = playerPaneWidths()
+	local minWidth, referenceWidth = playerPaneWidths(panel.vertical)
 	panel.scale = math.min(Spring.GetConfigFloat("ui_scale", 1), width / math.max(380, minWidth), height / 240)
 	if not panel.defaultPlaced then
 		local music = WG.scouterMusicWindow and WG.scouterMusicWindow.GetPosition()
@@ -16877,14 +14318,7 @@ local function drawAdjust()
 			math.min(10, 84 / math.max(1, font:GetTextWidth(nameLabel))), "oc")
 		local toggleLeft, toggleY = panel.left + 274 * scale, panel.controlsTop - 17 * scale
 		label(BAR.I18N("ui.scouter.team_armies_vertical", { default = "Vertical" }), toggleLeft, toggleY - 3 * scale, 10, "o")
-		local mx, my = Spring.GetMouseState()
-		if draw and draw.Toggle then
-			draw.Toggle(toggleLeft + 44 * scale, toggleY - 7 * scale, toggleLeft + 80 * scale, toggleY + 7 * scale,
-				panel.vertical, mx >= toggleLeft + 44 * scale and mx <= toggleLeft + 80 * scale and math.abs(my - toggleY) <= 7 * scale)
-		elseif draw and draw.Button then
-			draw.Button(toggleLeft + 44 * scale, toggleY - 9 * scale, toggleLeft + 80 * scale, toggleY + 9 * scale)
-			label(BAR.I18N(panel.vertical and "ui.scouter.menu_on" or "ui.scouter.menu_off"), toggleLeft + 62 * scale, toggleY - 4 * scale, 9, "oc")
-		end
+		shell.drawOrientationToggle(draw, label, toggleLeft + 44 * scale, toggleY, scale, panel.vertical)
 		shell.drawOpacity(panel, scale, 4)
 	end
 	gl.Color(1, 1, 1, 1)
@@ -17108,7 +14542,7 @@ end
 
 function widget:MouseMove(x, y)
 	if panel.resize then
-		local minWidth, referenceWidth = playerPaneWidths()
+		local minWidth, referenceWidth = playerPaneWidths(panel.vertical)
 		shell.move(panel, self, x, y, minWidth, 220, referenceWidth, 360, PLAYER_FONT_BASE, true)
 		layout()
 	elseif panel.fadeDragging or panel.dragX then
@@ -17145,7 +14579,7 @@ function widget:SetConfigData(config)
 	panel.x, panel.y = tonumber(config.x) or 0.64, tonumber(config.y) or 0.76
 	panel.vertical = config.vertical ~= false
 	panel.orientationSizes = type(config.orientationSizes) == "table" and config.orientationSizes or {}
-	local minWidth, referenceWidth = playerPaneWidths()
+	local minWidth, referenceWidth = playerPaneWidths(panel.vertical)
 	panel.width, panel.height = math.max(minWidth, tonumber(config.width) or referenceWidth), math.max(220, tonumber(config.height) or 360)
 	dirty = true
 	panel.hidden = config.hidden == true
@@ -17379,851 +14813,94 @@ S.factories.replay = function(widget)
 end
 
 S.factories.vote = function(widget)
--- Localized functions for performance
-local mathFloor = math.floor
+	local shell, window = S.windowShell, {}
+	local backend, minimapRevision
 
--- Localized Spring API for performance
-local spGetMouseState = Spring.GetMouseState
-local spGetViewGeometry = Spring.GetViewGeometry
-
-local L_DEPRECATED = LOG.DEPRECATED
-
-local titlecolor = "\255\190\190\190"
-
--- dont show vote buttons for specs when containing the following keywords (use lowercase)
-local globalVoteWords = { "forcestart", "stop", "joinas", "kickban", "gkick", "bkick", "nospecchat" }
-
-local INDIVIDUAL_RESIGN_VOTE_PATTERN = 'called a vote for command "resign ([^%s]+)"'
-local TEAM_RESIGN_VOTE_PATTERN = 'called a vote for command "resign ([^%s]+) TEAM"'
-
-local voteEndDelay = 4
-local voteTimeout = 75 -- fallback timeout in case vote is aborted undetected
-
-local vsx, vsy = spGetViewGeometry()
-
-local ui_scale = tonumber(Spring.GetConfigFloat("ui_scale", 1) or 1)
-
-local myPlayerID = Spring.GetLocalPlayerID()
-local myPlayerName, _, mySpec, myTeamID, myAllyTeamID = Spring.GetPlayerInfo(myPlayerID, false)
-
-local isreplay = Spring.IsReplay()
-
-local ColorString = BAR.Utilities.Color.ToString
-local math_isInRect = math.isInRect
-local sfind = string.find
-local ssub = string.sub
-local slower = string.lower
-
-local RectRound, UiElement, UiButton, bgpadding, elementCorner, widgetSpaceMargin
-local voteDlist, font, font2, gameStarted
-local weAreVoteOwner, hovered, voteName, windowArea, closeButtonArea, yesButtonArea, noButtonArea
-local voteEndTime, voteEndText
-
-local eligibleToVote = false
-
-local votesRequired, votesEligible
-local votesCountYes = 0
-local votesCountNo = 0
-local minimized = false
-local voteStartTime -- when the host last said the vote runs: the fallback timeout counts from it
-local positionX, positionY, minimapRevision, minimapBlocked
-local shell, voteWindow = S.windowShell, {}
-
-local function isTeamPlayer(playerName)
-	local players = Spring.GetPlayerList()
-	for _, pID in ipairs(players) do
-		local name, _, _, _, allyTeamID = Spring.GetPlayerInfo(pID, false)
-		if name == playerName then
-			if allyTeamID == myAllyTeamID then
-				return true
-			end
-		end
-	end
-	return false
-end
-
-local function CloseVote()
-	voteEndTime = nil
-	voteEndText = nil
-	voteStartTime = nil
-	if voteDlist then
-		votesRequired = nil
-		votesEligible = nil
-		votesCountYes = 0
-		votesCountNo = 0
-		minimized = false
-		gl.DeleteList(voteDlist)
-		voteDlist = nil
-		voteName = nil
-		weAreVoteOwner = nil
-		eligibleToVote = false
-
-	end
-end
-
--- the button under the mouse, as the window's list marks it (hovered)
-local function buttonAt(x, y)
-	if not (eligibleToVote and not minimized and not voteEndText and windowArea) then
-		return nil
-	end
-	if
-		not weAreVoteOwner
-		and math_isInRect(x, y, yesButtonArea[1], yesButtonArea[2], yesButtonArea[3], yesButtonArea[4])
-	then
-		return "y"
-	elseif math_isInRect(x, y, noButtonArea[1], noButtonArea[2], noButtonArea[3], noButtonArea[4]) then
-		return "n"
-	elseif math_isInRect(x, y, closeButtonArea[1], closeButtonArea[2], closeButtonArea[3], closeButtonArea[4]) then
-		return "esc"
-	end
-	return nil
-end
-
-local function StartVote(name) -- when called without params its just to refresh (when hovering over buttons)
-	if name then
-		CloseVote()
-		voteStartTime = os.clock()
-	end
-	if voteDlist then
-		gl.DeleteList(voteDlist)
-	end
-	voteDlist = gl.CreateList(function()
-		if name then
-			voteName = name
-		end
-
-		local color1, color2, w
-		local x, y, _ = spGetMouseState()
-
-		local width = mathFloor((vsy / 6) * ui_scale) * 2 -- *2 so it ensures number can be divided cleanly by 2
-		local height = mathFloor((vsy / 23) * ui_scale) * 2 -- *2 so it ensures number can be divided cleanly by 2
-
-		local progressbarHeight = math.ceil(height * 0.055)
-
-		local fontSize = height / 5 -- title only
-		local maxWidth = mathFloor(vsx * 0.5)
-		local minWidth = font:GetTextWidth("  " .. voteName .. "  ") * fontSize
-		if minWidth > maxWidth then
-			local ellipsis = "..."
-			local truncated = voteName
-			while #truncated > 1 and font:GetTextWidth("  " .. truncated .. ellipsis .. "  ") * fontSize > maxWidth do
-				truncated = truncated:sub(1, -2)
-			end
-			voteName = truncated .. ellipsis
-			minWidth = maxWidth
-		end
-		if width < minWidth then
-			width = minWidth
-		end
-
-		local buttonMargin = mathFloor(width / 32)
-		local buttonHeight = mathFloor(height * 0.55)
-		if not eligibleToVote or minimized then
-			height = height - buttonHeight
-		end
-		-- make sure height is dividable by 2
-		if height % 2 == 1 then
-			height = height + 1
-		end
-
-		local xpos = mathFloor(width / 2)
-		local ypos = mathFloor(vsy - (height / 2))
-
-		if WG.topbar ~= nil then
-			local topbarArea = WG.topbar.GetPosition()
-			xpos = mathFloor(topbarArea[1] + (width / 2) + widgetSpaceMargin + ((topbarArea[3] - topbarArea[1]) / 2))
-			ypos = mathFloor(topbarArea[2] - widgetSpaceMargin - (height / 2))
-		end
-
-		xpos = math.max(width / 2, math.min(vsx - width / 2, positionX and positionX * vsx + width / 2 or xpos))
-		ypos = math.max(height / 2, math.min(vsy - height / 2, positionY and positionY * vsy - height / 2 or ypos))
-		local left, bottom, right, top = xpos - width / 2, ypos - height / 2, xpos + width / 2, ypos + height / 2
-		local placedLeft, placedBottom, placedRight, placedTop = shell.avoidMinimap(left, bottom, right, top, vsx, vsy, nil, nil, voteWindow.allowMinimapOverlap)
-		minimapBlocked, minimapRevision = not placedLeft, S.minimap.revision
-		if placedLeft then xpos, ypos = placedLeft + width / 2, placedTop - height / 2 end
-		hovered = nil
-
-		windowArea = placedLeft and { placedLeft, placedBottom, placedRight, placedTop } or { left, bottom, right, top }
-		voteWindow.left, voteWindow.top = windowArea[1], windowArea[4]
-		closeButtonArea = {
-			(xpos + (width / 2)) - (height / 2),
-			ypos + mathFloor(height / 6),
-			xpos + (width / 2),
-			ypos + (height / 2),
-		}
-		yesButtonArea = {
-			xpos - (width / 2) + buttonMargin,
-			ypos - (height / 2) + buttonMargin + progressbarHeight,
-			xpos - (buttonMargin / 2),
-			ypos - (height / 2) + buttonHeight - buttonMargin + progressbarHeight,
-		}
-		noButtonArea = {
-			xpos + (buttonMargin / 2),
-			ypos - (height / 2) + buttonMargin + progressbarHeight,
-			xpos + (width / 2) - buttonMargin,
-			ypos - (height / 2) + buttonHeight - buttonMargin + progressbarHeight,
-		}
-
-		if not voteEndText then
-			UiElement(
-				windowArea[1],
-				windowArea[2],
-				windowArea[3],
-				windowArea[4],
-				1,
-				1,
-				1,
-				1,
-				1,
-				1,
-				1,
-				1,
-				WG.FlowUI.clampedOpacity
-			)
-		end
-
-		-- progress bar
-		if votesEligible then
-			if votesRequired then
-				-- progress bar: required for
-				w = mathFloor(((windowArea[3] - windowArea[1] - bgpadding - bgpadding) / votesEligible) * votesRequired)
-				color1 = { 0, 0.6, 0, 0.1 }
-				color2 = { 0, 1, 0, 0.1 }
-				RectRound(
-					windowArea[1] + bgpadding,
-					windowArea[2] + bgpadding,
-					windowArea[1] + bgpadding + w,
-					windowArea[2] + bgpadding + progressbarHeight,
-					elementCorner * 0.6,
-					0,
-					0,
-					0,
-					1,
-					color1,
-					color2
-				)
-				if votesEligible ~= votesRequired then
-					-- progress bar: required minority against
-					color1 = { 0.6, 0, 0, 0.1 }
-					color2 = { 1, 0, 0, 0.1 }
-					RectRound(
-						windowArea[1] + bgpadding + w,
-						windowArea[2] + bgpadding,
-						windowArea[3] - bgpadding,
-						windowArea[2] + bgpadding + progressbarHeight,
-						elementCorner * 0.6,
-						0,
-						0,
-						1,
-						0,
-						color1,
-						color2
-					)
-				end
-			end
-
-			-- progress bar: for
-			if votesCountYes > 0 then
-				w = mathFloor(((windowArea[3] - windowArea[1] - bgpadding - bgpadding) / votesEligible) * votesCountYes)
-				color1 = { 0, 0.33, 0, 1 }
-				color2 = { 0, 0.6, 0, 1 }
-				RectRound(
-					windowArea[1] + bgpadding,
-					windowArea[2] + bgpadding,
-					windowArea[1] + bgpadding + w,
-					windowArea[2] + bgpadding + progressbarHeight,
-					elementCorner * 0.6,
-					0,
-					0,
-					0,
-					1,
-					color1,
-					color2
-				)
-				-- highlight
-				color1 = { 1, 1, 1, 0 }
-				color2 = { 1, 1, 1, 0.15 }
-				RectRound(
-					windowArea[1] + bgpadding,
-					windowArea[2] + bgpadding + (progressbarHeight / 2),
-					windowArea[1] + bgpadding + w,
-					windowArea[2] + bgpadding + progressbarHeight,
-					0,
-					0,
-					0,
-					0,
-					1,
-					color1,
-					color2
-				)
-				color1 = { 1, 1, 1, 0.08 }
-				color2 = { 1, 1, 1, 0 }
-				RectRound(
-					windowArea[1] + bgpadding,
-					windowArea[2] + bgpadding,
-					windowArea[1] + bgpadding + w,
-					windowArea[2] + bgpadding + (progressbarHeight / 2),
-					0,
-					0,
-					0,
-					0,
-					1,
-					color1,
-					color2
-				)
-			end
-			-- progress bar: against
-			if votesCountNo > 0 then
-				w = mathFloor(((windowArea[3] - windowArea[1] - bgpadding - bgpadding) / votesEligible) * votesCountNo)
-				color1 = { 0.33, 0, 0, 1 }
-				color2 = { 0.6, 0, 0, 1 }
-				RectRound(
-					windowArea[3] - bgpadding - w,
-					windowArea[2] + bgpadding,
-					windowArea[3] - bgpadding,
-					windowArea[2] + bgpadding + progressbarHeight,
-					elementCorner * 0.6,
-					0,
-					0,
-					1,
-					0,
-					color1,
-					color2
-				)
-				-- highlight
-				color1 = { 1, 1, 1, 0 }
-				color2 = { 1, 1, 1, 0.15 }
-				RectRound(
-					windowArea[3] - bgpadding - w,
-					windowArea[2] + bgpadding + (progressbarHeight / 2),
-					windowArea[3] - bgpadding,
-					windowArea[2] + bgpadding + progressbarHeight,
-					0,
-					0,
-					0,
-					1,
-					0,
-					color1,
-					color2
-				)
-				color1 = { 1, 1, 1, 0.08 }
-				color2 = { 1, 1, 1, 0 }
-				RectRound(
-					windowArea[3] - bgpadding - w,
-					windowArea[2] + bgpadding,
-					windowArea[3] - bgpadding,
-					windowArea[2] + bgpadding + (progressbarHeight / 2),
-					0,
-					0,
-					0,
-					1,
-					0,
-					color1,
-					color2
-				)
-			end
-
-			-- progress bar: highlight
-			color1 = { 1, 1, 1, 0 }
-			color2 = { 1, 1, 1, 0.085 }
-			RectRound(
-				windowArea[1] + bgpadding,
-				windowArea[2] + bgpadding + (progressbarHeight / 2),
-				windowArea[3] - bgpadding,
-				windowArea[2] + bgpadding + progressbarHeight,
-				0,
-				0,
-				0,
-				0,
-				0,
-				color1,
-				color2
-			)
-			color1 = { 1, 1, 1, 0.023 }
-			color2 = { 1, 1, 1, 0 }
-			RectRound(
-				windowArea[1] + bgpadding,
-				windowArea[2] + bgpadding,
-				windowArea[3] - bgpadding,
-				windowArea[2] + bgpadding + (progressbarHeight / 2),
-				0,
-				0,
-				0,
-				0,
-				0,
-				color1,
-				color2
-			)
-		end
-
-		fontSize = fontSize * 0.85
-		gl.Color(0, 0, 0, 1)
-
-		-- vote name
-		font:Begin()
-		font:Print(
-			titlecolor .. voteName,
-			windowArea[1] + ((windowArea[3] - windowArea[1]) / 2),
-			windowArea[4] - bgpadding - bgpadding - bgpadding - fontSize,
-			fontSize,
-			"con"
-		)
-		font:End()
-
-		if eligibleToVote and not minimized and not voteEndText then
-			-- ESC
-			local color1, color2
-			if math_isInRect(x, y, closeButtonArea[1], closeButtonArea[2], closeButtonArea[3], closeButtonArea[4]) then
-				hovered = "esc"
-				color1 = { 0.6, 0.6, 0.6, 0.6 }
-				color2 = { 1, 1, 1, 0.6 }
-			else
-				color1 = { 0.6, 0.6, 0.6, 0.08 }
-				color2 = { 1, 1, 1, 0.08 }
-			end
-			RectRound(
-				closeButtonArea[1] + bgpadding,
-				closeButtonArea[2] + bgpadding,
-				closeButtonArea[3] - bgpadding,
-				closeButtonArea[4] - bgpadding,
-				elementCorner * 0.66,
-				0,
-				1,
-				0,
-				1,
-				color1,
-				color2
-			)
-			font2:Begin()
-			font2:SetOutlineColor(1, 1, 1, 0.2)
-			font2:SetTextColor(0, 0, 0, 0.7)
-			font2:Print(
-				"\255\000\000\000X",
-				closeButtonArea[1] + ((closeButtonArea[3] - closeButtonArea[1]) / 2),
-				closeButtonArea[2] + ((closeButtonArea[4] - closeButtonArea[2]) / 2) - (fontSize / 3),
-				fontSize,
-				"cn"
-			)
-
-			-- NO / End Vote
-			local color1, color2, mult
-			if math_isInRect(x, y, noButtonArea[1], noButtonArea[2], noButtonArea[3], noButtonArea[4]) then
-				hovered = "n"
-				color1 = { 0.5, 0.07, 0.07, 0.8 }
-				color2 = { 0.7, 0.1, 0.1, 0.8 }
-				mult = 1.15
-			else
-				color1 = { 0.4, 0, 0, 0.75 }
-				color2 = { 0.5, 0, 0, 0.75 }
-				mult = 1
-			end
-			UiButton(
-				noButtonArea[1],
-				noButtonArea[2],
-				noButtonArea[3],
-				noButtonArea[4],
-				1,
-				1,
-				1,
-				1,
-				1,
-				1,
-				1,
-				1,
-				nil,
-				color1,
-				color2,
-				elementCorner * 0.4
-			)
-
-			fontSize = fontSize * 0.85
-			font2:SetOutlineColor(0, 0, 0, 0.4)
-			font2:SetTextColor(1, 1, 1, 1)
-			font2:Print(
-				(weAreVoteOwner and BAR.I18N("ui.voting.endVote") or BAR.I18N("ui.voting.no")),
-				noButtonArea[1] + ((noButtonArea[3] - noButtonArea[1]) / 2),
-				noButtonArea[2] + ((noButtonArea[4] - noButtonArea[2]) / 2) - (fontSize / 3),
-				fontSize,
-				"con"
-			)
-
-			-- YES
-			if not weAreVoteOwner then
-				if math_isInRect(x, y, yesButtonArea[1], yesButtonArea[2], yesButtonArea[3], yesButtonArea[4]) then
-					hovered = "y"
-					color1 = { 0.035, 0.4, 0.035, 0.8 }
-					color2 = { 0.05, 0.6, 0.5, 0.8 }
-					mult = 1.15
-				else
-					color1 = { 0, 0.4, 0, 0.38 }
-					color2 = { 0, 0.5, 0, 0.38 }
-					mult = 1
-				end
-				UiButton(
-					yesButtonArea[1],
-					yesButtonArea[2],
-					yesButtonArea[3],
-					yesButtonArea[4],
-					1,
-					1,
-					1,
-					1,
-					1,
-					1,
-					1,
-					1,
-					nil,
-					color1,
-					color2,
-					elementCorner * 0.4
-				)
-				font2:Print(
-					BAR.I18N("ui.voting.yes"),
-					yesButtonArea[1] + ((yesButtonArea[3] - yesButtonArea[1]) / 2),
-					yesButtonArea[2] + ((yesButtonArea[4] - yesButtonArea[2]) / 2) - (fontSize / 3),
-					fontSize,
-					"con"
-				)
-			end
-			font2:End()
-		end
-
-		if voteEndText then
-			UiElement(
-				windowArea[1],
-				windowArea[2],
-				windowArea[3],
-				windowArea[4],
-				1,
-				1,
-				1,
-				1,
-				1,
-				1,
-				1,
-				1,
-				WG.FlowUI.clampedOpacity
-			)
-			font:Begin()
-			font:Print(
-				titlecolor .. voteEndText,
-				windowArea[1] + ((windowArea[3] - windowArea[1]) / 2),
-				windowArea[2] + ((windowArea[4] - windowArea[2]) / 2) - (fontSize * 0.3),
-				fontSize * 1.1,
-				"con"
-			)
-			font:End()
-		end
-
-		gl.Color(1, 1, 1, 1)
-	end)
-
-end
-
-local function MinimizeVote()
-	minimized = true
-	StartVote()
-end
-
-function widget:ViewResize()
-	vsx, vsy = spGetViewGeometry()
-	ui_scale = Spring.GetConfigFloat("ui_scale", 1)
-
-	widgetSpaceMargin = WG.FlowUI.elementMargin
-	bgpadding = WG.FlowUI.elementPadding
-	elementCorner = WG.FlowUI.elementCorner
-
-	RectRound = WG.FlowUI.Draw.RectRound
-	UiElement = WG.FlowUI.Draw.Element
-	UiButton = WG.FlowUI.Draw.Button
-
-	font = WG.fonts.getFont("fonts/exo2/Exo2-Bold.ttf")
-	font2 = font
-
-	if voteDlist then
-		StartVote() -- the open vote is drawn again at the new size
-	end
-end
-
-function widget:PlayerChanged(playerID)
-	mySpec = Spring.GetSpectatingState()
-	myPlayerName, _, mySpec, myTeamID, myAllyTeamID = Spring.GetPlayerInfo(myPlayerID, false)
-end
-
-function widget:Update()
-	if not voteEndTime and voteStartTime and (voteStartTime + voteTimeout < os.clock()) then
-		voteEndTime = os.clock() + (voteEndDelay * 0.5)
-		voteEndText = "-----"
-		MinimizeVote()
-		--CloseVote()
+	local function placeVote(left, bottom, right, top, viewWidth, viewHeight)
+		local width, height = right - left, top - bottom
+		left = math.max(0, math.min(viewWidth - width, window.x and window.x * viewWidth or left))
+		top = math.max(height, math.min(viewHeight, window.y and window.y * viewHeight or top))
+		minimapRevision = S.minimap.revision
+		return shell.avoidMinimap(left, top - height, left + width, top, viewWidth, viewHeight,
+			nil, nil, window.allowMinimapOverlap)
 	end
 
-	if voteEndTime and os.clock() > voteEndTime then
-		CloseVote()
+	local function getPosition()
+		if not backend then return end
+		if minimapRevision ~= S.minimap.revision then
+			minimapRevision = S.minimap.revision
+			backend.RefreshPlacement()
+		end
+		return backend.GetPosition()
 	end
-end
 
-function widget:Initialize()
-	widget:ViewResize()
-	WG.scouterVote = { GetPosition = function()
-		if voteDlist and not minimapBlocked then return windowArea end
-	end }
-end
-
-function widget:GameFrame(n)
-	if n > 0 and not gameStarted then
-		gameStarted = true
-		myPlayerID = Spring.GetLocalPlayerID()
-		myPlayerName, _, mySpec, myTeamID, myAllyTeamID = Spring.GetPlayerInfo(myPlayerID, false)
-	end
-	widget._handler:RemoveCallIn("GameFrame")
-end
-
-local function colourNames(teamID)
-	local nameColourR, nameColourG, nameColourB, _ = Spring.GetTeamColor(teamID)
-	--if (not mySpecStatus) and anonymousMode ~= "disabled" and teamID ~= myTeamID then
-	--	nameColourR, nameColourG, nameColourB = anonymousTeamColor[1], anonymousTeamColor[2], anonymousTeamColor[3]
-	--end
-	return ColorString(nameColourR, nameColourG, nameColourB)
-end
-
-function widget:AddConsoleLine(lines, priority)
-	if priority and priority == L_DEPRECATED then
-		return
-	end
-	if not WG.rejoin or not WG.rejoin.showingRejoining() then
-		lines = lines:match("^%[f=[0-9]+%] (.*)$") or lines
-		for line in lines:gmatch("[^\n]+") do
-			-- system message
-			if ssub(line, 1, 1) == ">" and ssub(line, 3, 3) ~= "<" then
-				-- vote called
-				-- > [teh]cluster1[00] * [teh]N0by called a vote for command "stop" [!vote y, !vote n, !vote b]
-				-- > [teh]cluster2[06] * [ur]mum called a vote for command "stop please" [!vote y, !vote n, !vote b]
-				if sfind(line, " called a vote ", nil, true) and sfind(line, ' "', nil, true) then
-					-- find who started the vote, and see if we're allied
-					local ownerPlayername = false
-					local alliedWithVoteOwner = false
-					local players = Spring.GetPlayerList()
-					for _, playerID in ipairs(players) do
-						local playerName, _, spec, teamID, allyTeamID = Spring.GetPlayerInfo(playerID, false)
-						if sfind(line, string.gsub(playerName, "%p", "%%%1") .. " called a vote ") then
-							ownerPlayername = playerName
-							if allyTeamID == myAllyTeamID then
-								alliedWithVoteOwner = true
-							end
-							break
-						end
-					end
-					weAreVoteOwner = (ownerPlayername == myPlayerName)
-
-					-- Host may truncate very long vote commands, omitting the closing quote / [!vote ...] suffix
-					local titleStart = sfind(line, ' "')
-					local titleEnd = sfind(line, '" ', nil, true)
-					local title
-					if titleEnd then
-						title = ssub(line, titleStart + 2, titleEnd - 1)
-					else
-						title = ssub(line, titleStart + 2) .. "..."
-					end
-					title = title .. "?"
-					title = title:sub(1, 1):upper() .. title:sub(2)
-
-					if not isreplay then
-						eligibleToVote = alliedWithVoteOwner
-						if not eligibleToVote then
-							for _, keyword in pairs(globalVoteWords) do
-								if sfind(slower(title), keyword, nil, true) then
-									eligibleToVote = true
-									break
-								end
-							end
-						end
-						if mySpec then
-							eligibleToVote = false
-						end
-					end
-
-					local individualResignTarget = string.match(line, INDIVIDUAL_RESIGN_VOTE_PATTERN)
-					local teamResignTarget = string.match(line, TEAM_RESIGN_VOTE_PATTERN)
-
-					local isIndividualResignVote = individualResignTarget ~= nil
-					local isTeamResignVote = teamResignTarget ~= nil
-
-					local isResignVote = isIndividualResignVote or isTeamResignVote
-					local isResignVoteMyTeam = mySpec
-						or (isIndividualResignVote and isTeamPlayer(individualResignTarget))
-						or (isTeamResignVote and isTeamPlayer(teamResignTarget))
-
-					-- colorize playername
-					if isResignVote or isResignVoteMyTeam then
-						local players = Spring.GetPlayerList()
-						for _, pID in ipairs(players) do
-							local name, _, _, teamID, _ = Spring.GetPlayerInfo(pID, false)
-							name = (
-								(WG.playernames and WG.playernames.getPlayername) and WG.playernames.getPlayername(pID)
-							) or name
-							local pos = sfind(title, " " .. name .. " ", nil, true)
-							if pos then
-								title = ssub(title, 1, pos - 1)
-									.. colourNames(teamID)
-									.. " "
-									.. name
-									.. " "
-									.. titlecolor
-									.. ssub(title, pos + string.len(" " .. name .. " "))
-								break
-							end
-						end
-					end
-
-					if not isResignVote or isResignVoteMyTeam then
-						votesRequired = nil
-						votesEligible = nil
-						votesCountYes = 0
-						votesCountNo = 0
-						minimized = false
-						StartVote(title)
-					end
-				elseif voteDlist and not voteEndTime then
-					-- > [teh]cluster1[00] * Vote for command "stop" passed.
-					-- > [teh]cluster1[01] * Vote for command "forcestart" passed (delay expired, away vote mode activated for ArkanisLupus,ROBOTRONIC,d
-					if sfind(line, "* Vote for command", nil, true) then
-						voteEndTime = os.clock() + voteEndDelay
-						if sfind(line, " passed", nil, true) then
-							voteEndText = BAR.I18N("ui.voting.votepassed")
-						elseif sfind(line, " failed", nil, true) then
-							voteEndText = BAR.I18N("ui.voting.votefailed")
-						end
-						MinimizeVote()
-					end
-					-- > [teh]cluster1[01] * Vote cancelled by stown13
-					-- > [teh]cluster1[01] * Game starting, cancelling "forceStart" vote
-					-- > [teh]cluster2[00] * Cancelling "gKick Raiser" vote (command executed directly by Flaka)
-					if
-						sfind(line, "* Vote cancelled", nil, true)
-						or sfind(line, "* Game starting, cancelling ", nil, true)
-						or sfind(line, " vote (command executed directly by ", nil, true)
-					then
-						voteEndTime = os.clock() + voteEndDelay
-						voteEndText = BAR.I18N("ui.voting.votecancelled")
-						MinimizeVote()
-					end
-					-- > [teh]cluster2[00] * [Z]kynet, you cannot vote currently, there is no vote in progress.
-					if sfind(line, ", you cannot vote currently, there is no vote in progress.", nil, true) then
-						voteEndTime = os.clock() + (voteEndDelay * 0.5)
-						voteEndText = "-----"
-						MinimizeVote()
-					end
-				end
-
-				-- > [teh]cluster1[00] * 10 users allowed to vote.
-				local allowed = voteDlist and slower(line):match("%* (%d+) users allowed to vote%.")
-				if allowed then
-					votesEligible = tonumber(allowed)
-				end
-
-				-- > [teh]cluster1[00] * Vote in progress: "stop" [y:1/4, n:1/3] (43s remaining)
-				-- > [teh]cluster2[00] * Vote in progress: "resign Raghna TEAM" [y:2/4(3), n:0/2(3)] (57s remaining)
-				-- > [teh]cluster2[00] * Vote in progress: "resign [teh]Teddy TEAM" [y:1/1(4), n:0/1(3), votes:1/3] (40s remaining)
-				-- (the counts are in the brackets after the quoted command; a line in another shape is left alone)
-				local counts = voteDlist and slower(line):match('vote in progress: ".*" %[(.-)%]')
-				if counts then
-					local yesVotes, yesVotesNeeded = counts:match("y:(%d+)/(%d+)")
-					local noVotes, noVotesNeeded = counts:match("n:(%d+)/(%d+)")
-					if yesVotes and noVotes then
-						yesVotesNeeded = tonumber(yesVotesNeeded)
-						noVotesNeeded = tonumber(noVotesNeeded)
-						votesCountYes = tonumber(yesVotes)
-						votesCountNo = tonumber(noVotes)
-						votesRequired = yesVotesNeeded
-						if not votesEligible then
-							if (yesVotesNeeded + noVotesNeeded) % 2 == 1 then
-								votesEligible = yesVotesNeeded + noVotesNeeded - 2
-							else
-								votesEligible = yesVotesNeeded + noVotesNeeded - 1
-							end
-						end
-						voteStartTime = os.clock()
-						StartVote()
-					end
-				end
-			end
+	local function connectBackend()
+		local votes = WG.voteInterface
+		if votes == backend then return end
+		backend = nil
+		if votes and votes.SetPlacementProvider and votes.GetPosition and votes.RefreshPlacement
+			and votes.DrawAtExternalPlacement and votes.IsButton and votes.PressButton then
+			backend = votes
+			backend.SetPlacementProvider(placeVote)
 		end
 	end
-end
 
-function widget:IsAbove(x, y)
-	if voteDlist and minimapRevision ~= S.minimap.revision then StartVote() end
-	return voteDlist and not minimapBlocked and not (WG.topbar and WG.topbar.showingQuit())
-		and math_isInRect(x, y, windowArea[1], windowArea[2], windowArea[3], windowArea[4])
-end
+	function widget:Initialize()
+		WG.scouterVote = { GetPosition = getPosition }
+		connectBackend()
+	end
 
-function widget:MousePress(x, y, button)
-	if button ~= 1 or not self:IsAbove(x, y) then return false end
-	if not buttonAt(x, y) then
-		shell.beginDrag(voteWindow, x, y)
+	widget.Update = connectBackend
+
+	function widget:DrawScreen()
+		local area = getPosition()
+		if not area then return end
+		S.recordWindow(self, unpack(area))
+		backend.DrawAtExternalPlacement()
+	end
+
+	function widget:IsAbove(x, y)
+		local area = getPosition()
+		return area and x >= area[1] and x <= area[3] and y >= area[2] and y <= area[4]
+	end
+
+	function widget:MousePress(x, y, button)
+		if button ~= 1 or not self:IsAbove(x, y) then return false end
+		if backend.IsButton(x, y) then return backend.PressButton(x, y, button) end
+		local area = backend.GetPosition()
+		window.left, window.top = area[1], area[4]
+		shell.beginDrag(window, x, y)
 		return true
 	end
-	if voteDlist and eligibleToVote and not voteEndText and button == 1 then
-		if math_isInRect(x, y, windowArea[1], windowArea[2], windowArea[3], windowArea[4]) then
-			-- (nothing while minimized: its buttons do not show)
-			local pressed = buttonAt(x, y)
-			if pressed == "y" then
-				Spring.SendCommands("say !vote y")
-				MinimizeVote()
-			elseif pressed == "n" then
-				Spring.SendCommands(weAreVoteOwner and "say !endvote" or "say !vote n")
-				MinimizeVote()
-			elseif pressed == "esc" then
-				Spring.SendCommands("say !vote b")
-				MinimizeVote()
-			end
-			return true
+
+	function widget:MouseMove(x, y)
+		if window.dragX and getPosition() then
+			local width, height = Spring.GetViewGeometry()
+			window.x, window.y = shell.moveDrag(window, self, x, y, width, height)
+			backend.RefreshPlacement()
 		end
 	end
-end
 
-function widget:MouseMove(x, y)
-	if voteWindow.dragX and voteDlist then
-		positionX, positionY = shell.moveDrag(voteWindow, self, x, y, vsx, vsy)
-		StartVote()
+	function widget:MouseRelease()
+		shell.release(window)
 	end
-end
 
-function widget:MouseRelease()
-	shell.release(voteWindow)
-end
-
-function widget:GetConfigData()
-	return { x = positionX, y = positionY }
-end
-
-function widget:SetConfigData(data)
-	positionX, positionY = tonumber(data.x), tonumber(data.y)
-end
-
-function widget:Shutdown()
-	WG.scouterVote = nil
-	CloseVote()
-end
-
-function widget:DrawScreen()
-	if voteDlist then
-		if minimapRevision ~= S.minimap.revision then StartVote() end
-		if not minimapBlocked and (not WG.topbar or not WG.topbar.showingQuit()) then
-			if eligibleToVote then
-				-- drawn again when the mouse comes onto another button or leaves one
-				local x, y, _ = spGetMouseState()
-				if buttonAt(x, y) ~= hovered then
-					StartVote() -- refresh
-				end
-			end
-			S.recordWindow(self, unpack(windowArea))
-			gl.CallList(voteDlist)
-		end
+	function widget:GetConfigData()
+		return { x = window.x, y = window.y }
 	end
-end
 
+	function widget:SetConfigData(data)
+		window.x, window.y = tonumber(data.x), tonumber(data.y)
+		if backend then backend.RefreshPlacement() end
+	end
+
+	function widget:Shutdown()
+		if backend and WG.voteInterface == backend then backend.SetPlacementProvider(nil) end
+		backend = nil
+		WG.scouterVote = nil
+	end
+
+	return widget
 end
 
 S.nativeWidgets = {
@@ -18231,10 +14908,10 @@ S.nativeWidgets = {
 	gui_ecostats = "Ecostats",
 	gui_chat = "Chat",
 	gui_top_bar = "Top Bar",
-	gui_converter_usage = "Converter Usage", gui_rejoinprogress = "Rejoin progress", gui_vote_interface = "Vote interface",
+	gui_converter_usage = "Converter Usage",
 	gui_advplayerslist = "AdvPlayersList", gui_advplayerslist_gameinfo = "AdvPlayersList Game Info",
-	gui_advplayerslist_unittotals = "AdvPlayersList Unit Totals", gui_advplayerslist_music_new = "AdvPlayersList Music Player New",
-	camera_player_tv = "Player-TV", gui_clearmapmarks = "Clearmapmarks button", gui_info = "Info",
+	gui_advplayerslist_unittotals = "AdvPlayersList Unit Totals",
+	gui_clearmapmarks = "Clearmapmarks button", gui_info = "Info",
 	gui_buildmenu = "Build menu", gui_gridmenu = "Grid menu", gui_ordermenu = "Order menu", gui_scouter = "Scouter",
 }
 S.componentOrder = { "core", "events", "vote", "teamArmy", "clock", "totals", "music", "rejoin", "camera", "clear", "info", "chat", "indicators", "player", "replay" }
@@ -18242,7 +14919,7 @@ if Spring.IsReplay() then
 	S.nativeWidgets.gui_replaybuttons = "Replay buttons"
 end
 S.headerComponents = { clock = true, totals = true, camera = true, indicators = true, clear = true }
-S.componentAPIs = { vote = "scouterVote", teamArmy = "scouterTeamArmy", core = "spectatorHUD", clock = "displayinfo", totals = "unittotals", music = "music", rejoin = "rejoin", camera = "playertv", clear = "clearmapmarks", info = "info", chat = "chat", indicators = "scouterIndicators", player = "scouterPlayer" }
+S.componentAPIs = { vote = "scouterVote", teamArmy = "scouterTeamArmy", core = "spectatorHUD", clock = "displayinfo", totals = "unittotals", music = "scouterMusicWindow", clear = "clearmapmarks", info = "info", chat = "chat", indicators = "scouterIndicators", player = "scouterPlayer" }
 S.preferences = { vertical = false, x = 0, y = 0.3 }
 
 S.layoutPresets = {
@@ -18283,9 +14960,7 @@ S.builtInLayouts = {
 		height = 736,
 		layout = {
 			chat = {
-				bold = true,
 				height = 208.421036,
-				hideBody = false,
 				nameMode = "Short",
 				showTimestamps = false,
 				transparency = 0.59254372,
@@ -18294,8 +14969,6 @@ S.builtInLayouts = {
 				y = 0.26902172,
 			},
 			core = {
-				bold = true,
-				hidden = false,
 				playerIdentityOptions = {
 					horizontal = {
 						flag = true,
@@ -18310,14 +14983,6 @@ S.builtInLayouts = {
 						skill = true,
 					},
 				},
-				rosterNameModes = {
-					horizontal = "Full",
-					vertical = "Full",
-				},
-				scaleMultiplier = 1,
-				showFocus = true,
-				showResources = true,
-				showValues = true,
 				transparency = 0.42307621,
 				vertical = true,
 				windowHeights = {
@@ -18333,7 +14998,6 @@ S.builtInLayouts = {
 			},
 			events = {
 				height = 209.35791,
-				hidden = false,
 				opacity = 0.33706456,
 				width = 267.368469,
 				x = 0.25548938,
@@ -18342,55 +15006,31 @@ S.builtInLayouts = {
 			fontSizes = {
 				chat = 14,
 			},
-			hiddenWindows = {},
 			info = {
-				bold = true,
 				height = 131.35965,
-				hidden = false,
-				nativeDisplay = {
-					alwaysShow = false,
-					displayMapPosition = false,
-					showBuilderBuildlist = true,
-				},
-				opacity = 0.60000002,
 				width = 363.671112,
 				x = 0.38801742,
 				y = 1,
 			},
-			largeFonts = false,
 			music = {
 				height = 30.4386177,
-				nativeDisplay = {
-					showGUI = true,
-				},
 				width = 239.460449,
 				x = 0.83322036,
 				y = 0.96619564,
 			},
 			player = {
-				bold = true,
 				height = 433.026306,
-				hidden = false,
-				nameMode = "Full",
 				opacity = 0.40043864,
 				orientationSizes = {},
-				placementVersion = 1,
-				showLabs = true,
-				showUnits = true,
 				vertical = true,
 				width = 243.671097,
 				x = 0.83028769,
 				y = 0.92690665,
 			},
 			teamArmy = {
-				bold = true,
 				height = 100.936859,
-				hidden = false,
-				layoutVersion = 2,
 				opacity = 0.17850879,
 				orientationSizes = {},
-				showLabels = true,
-				showMetrics = true,
 				vertical = true,
 				width = 360,
 				x = 0.74926686,
@@ -18408,9 +15048,7 @@ S.builtInLayouts = {
 		height = 1048,
 		layout = {
 			chat = {
-				bold = true,
 				height = 177.855743,
-				hideBody = false,
 				nameMode = "Full",
 				showTimestamps = true,
 				transparency = 0.59254372,
@@ -18419,8 +15057,6 @@ S.builtInLayouts = {
 				y = 1,
 			},
 			core = {
-				bold = true,
-				hidden = false,
 				playerIdentityOptions = {
 					horizontal = {
 						flag = true,
@@ -18435,14 +15071,6 @@ S.builtInLayouts = {
 						skill = true,
 					},
 				},
-				rosterNameModes = {
-					horizontal = "Full",
-					vertical = "Full",
-				},
-				scaleMultiplier = 1,
-				showFocus = true,
-				showResources = true,
-				showValues = true,
 				transparency = 0.42307621,
 				vertical = false,
 				windowHeights = {
@@ -18458,7 +15086,6 @@ S.builtInLayouts = {
 			},
 			events = {
 				height = 299.298218,
-				hidden = false,
 				opacity = 0.33706456,
 				width = 268.048157,
 				x = 0.86723369,
@@ -18467,36 +15094,20 @@ S.builtInLayouts = {
 			fontSizes = {
 				core = 15,
 			},
-			hiddenWindows = {},
 			info = {
-				bold = true,
 				height = 196.179352,
-				hidden = false,
-				nativeDisplay = {
-					alwaysShow = false,
-					displayMapPosition = false,
-					showBuilderBuildlist = true,
-				},
-				opacity = 0.60000002,
 				width = 342.631592,
 				x = 0.83029199,
 				y = 0.93226039,
 			},
-			largeFonts = false,
 			music = {
 				height = 38.0116692,
-				nativeDisplay = {
-					showGUI = true,
-				},
 				width = 342.631592,
 				x = 0.83029199,
 				y = 0.96671754,
 			},
 			player = {
-				bold = true,
 				height = 699.999939,
-				hidden = false,
-				nameMode = "Full",
 				opacity = 0.40043864,
 				orientationSizes = {
 					horizontal = {
@@ -18504,19 +15115,13 @@ S.builtInLayouts = {
 						width = 600,
 					},
 				},
-				placementVersion = 1,
-				showLabs = true,
-				showUnits = true,
 				vertical = true,
 				width = 342.631592,
 				x = 0.83029199,
 				y = 0.90585232,
 			},
 			teamArmy = {
-				bold = true,
 				height = 121.473694,
-				hidden = false,
-				layoutVersion = 2,
 				opacity = 0.17850879,
 				orientationSizes = {
 					horizontal = {
@@ -18524,8 +15129,6 @@ S.builtInLayouts = {
 						width = 758.982544,
 					},
 				},
-				showLabels = true,
-				showMetrics = true,
 				vertical = true,
 				width = 422.105255,
 				x = 0,
@@ -18543,9 +15146,7 @@ S.builtInLayouts = {
 		height = 1440,
 		layout = {
 			chat = {
-				bold = true,
 				height = 475.78952,
-				hideBody = false,
 				nameMode = "Full",
 				showTimestamps = true,
 				transparency = 0.59254372,
@@ -18554,8 +15155,6 @@ S.builtInLayouts = {
 				y = 0.61388892,
 			},
 			core = {
-				bold = true,
-				hidden = false,
 				playerIdentityOptions = {
 					horizontal = {
 						flag = true,
@@ -18570,14 +15169,6 @@ S.builtInLayouts = {
 						skill = true,
 					},
 				},
-				rosterNameModes = {
-					horizontal = "Full",
-					vertical = "Full",
-				},
-				scaleMultiplier = 1,
-				showFocus = true,
-				showResources = true,
-				showValues = true,
 				transparency = 0.42307621,
 				vertical = true,
 				windowHeights = {
@@ -18593,7 +15184,6 @@ S.builtInLayouts = {
 			},
 			events = {
 				height = 350.526367,
-				hidden = false,
 				opacity = 0.33706456,
 				width = 471.578949,
 				x = 0.86976743,
@@ -18604,36 +15194,20 @@ S.builtInLayouts = {
 				player = 21,
 				teamArmy = 15,
 			},
-			hiddenWindows = {},
 			info = {
-				bold = true,
 				height = 191.578934,
-				hidden = false,
-				nativeDisplay = {
-					alwaysShow = false,
-					displayMapPosition = false,
-					showBuilderBuildlist = true,
-				},
-				opacity = 0.60000002,
 				width = 474.736847,
 				x = 0.86889535,
 				y = 0.93472224,
 			},
-			largeFonts = false,
 			music = {
 				height = 51.578949,
-				nativeDisplay = {
-					showGUI = true,
-				},
 				width = 474.736847,
 				x = 0.86889535,
 				y = 0.96875,
 			},
 			player = {
-				bold = true,
 				height = 454.736877,
-				hidden = false,
-				nameMode = "Full",
 				opacity = 0.40043864,
 				orientationSizes = {
 					vertical = {
@@ -18641,19 +15215,13 @@ S.builtInLayouts = {
 						width = 545.391296,
 					},
 				},
-				placementVersion = 1,
-				showLabs = true,
-				showUnits = true,
 				vertical = false,
 				width = 1066.3158,
 				x = 0,
 				y = 0.30000001,
 			},
 			teamArmy = {
-				bold = true,
 				height = 117.052612,
-				hidden = false,
-				layoutVersion = 2,
 				opacity = 0.17850879,
 				orientationSizes = {
 					horizontal = {
@@ -18665,8 +15233,6 @@ S.builtInLayouts = {
 						width = 1212.63159,
 					},
 				},
-				showLabels = true,
-				showMetrics = true,
 				vertical = false,
 				width = 1243.15796,
 				x = 0.32587209,
@@ -18681,6 +15247,31 @@ S.builtInLayouts = {
 		width = 3440,
 	},
 }
+
+for _, preset in pairs(S.builtInLayouts) do
+	local layout = preset.layout
+	layout.hiddenWindows, layout.largeFonts = {}, false
+	local common = {
+		chat = { bold = true, hideBody = false },
+		core = {
+			bold = true, hidden = false, scaleMultiplier = 1, showFocus = true, showResources = true, showValues = true,
+			rosterNameModes = { horizontal = "Full", vertical = "Full" },
+		},
+		events = { hidden = false },
+		info = {
+			bold = true, hidden = false, opacity = 0.60000002,
+			nativeDisplay = { alwaysShow = false, displayMapPosition = false, showBuilderBuildlist = true },
+		},
+		music = { nativeDisplay = { showGUI = true } },
+		player = { bold = true, hidden = false, nameMode = "Full", placementVersion = 1, showLabs = true, showUnits = true },
+		teamArmy = { bold = true, hidden = false, layoutVersion = 2, showLabels = true, showMetrics = true },
+	}
+	for panel, defaults in pairs(common) do
+		for key, value in pairs(defaults) do
+			if layout[panel][key] == nil then layout[panel][key] = value end
+		end
+	end
+end
 
 function S.defaultLayout(width, height)
 	local best, bestDistance
@@ -19447,10 +16038,6 @@ function S.forward(name, ...)
 	end
 end
 
-function S.inPosition(position, x, y)
-	return position and x >= position[2] and x <= position[4] and y >= position[3] and y <= position[1]
-end
-
 function S.headerVisible(key)
 	local hud = WG.spectatorHUD
 	if not hud then return false end
@@ -19553,7 +16140,6 @@ function S.windowAt(x, y, useDrawnBounds)
 	for _, key in ipairs(S.mouseOrder) do
 		local child = S.visibleChild(key)
 		if child and child.IsAbove and isAbovePanel(child, key, x, y, useDrawnBounds) then return child, key end
-		if child and key == "camera" and WG.playertv and S.inPosition(WG.playertv.GetPosition(), x, y) then return child end
 	end
 end
 

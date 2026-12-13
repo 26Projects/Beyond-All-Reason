@@ -36,9 +36,7 @@ S.builtInLayouts = {
 		height = 736,
 		layout = {
 			chat = {
-				bold = true,
 				height = 208.421036,
-				hideBody = false,
 				nameMode = "Short",
 				showTimestamps = false,
 				transparency = 0.59254372,
@@ -47,8 +45,6 @@ S.builtInLayouts = {
 				y = 0.26902172,
 			},
 			core = {
-				bold = true,
-				hidden = false,
 				playerIdentityOptions = {
 					horizontal = {
 						flag = true,
@@ -63,14 +59,6 @@ S.builtInLayouts = {
 						skill = true,
 					},
 				},
-				rosterNameModes = {
-					horizontal = "Full",
-					vertical = "Full",
-				},
-				scaleMultiplier = 1,
-				showFocus = true,
-				showResources = true,
-				showValues = true,
 				transparency = 0.42307621,
 				vertical = true,
 				windowHeights = {
@@ -86,7 +74,6 @@ S.builtInLayouts = {
 			},
 			events = {
 				height = 209.35791,
-				hidden = false,
 				opacity = 0.33706456,
 				width = 267.368469,
 				x = 0.25548938,
@@ -95,55 +82,31 @@ S.builtInLayouts = {
 			fontSizes = {
 				chat = 14,
 			},
-			hiddenWindows = {},
 			info = {
-				bold = true,
 				height = 131.35965,
-				hidden = false,
-				nativeDisplay = {
-					alwaysShow = false,
-					displayMapPosition = false,
-					showBuilderBuildlist = true,
-				},
-				opacity = 0.60000002,
 				width = 363.671112,
 				x = 0.38801742,
 				y = 1,
 			},
-			largeFonts = false,
 			music = {
 				height = 30.4386177,
-				nativeDisplay = {
-					showGUI = true,
-				},
 				width = 239.460449,
 				x = 0.83322036,
 				y = 0.96619564,
 			},
 			player = {
-				bold = true,
 				height = 433.026306,
-				hidden = false,
-				nameMode = "Full",
 				opacity = 0.40043864,
 				orientationSizes = {},
-				placementVersion = 1,
-				showLabs = true,
-				showUnits = true,
 				vertical = true,
 				width = 243.671097,
 				x = 0.83028769,
 				y = 0.92690665,
 			},
 			teamArmy = {
-				bold = true,
 				height = 100.936859,
-				hidden = false,
-				layoutVersion = 2,
 				opacity = 0.17850879,
 				orientationSizes = {},
-				showLabels = true,
-				showMetrics = true,
 				vertical = true,
 				width = 360,
 				x = 0.74926686,
@@ -161,9 +124,7 @@ S.builtInLayouts = {
 		height = 1048,
 		layout = {
 			chat = {
-				bold = true,
 				height = 177.855743,
-				hideBody = false,
 				nameMode = "Full",
 				showTimestamps = true,
 				transparency = 0.59254372,
@@ -172,8 +133,6 @@ S.builtInLayouts = {
 				y = 1,
 			},
 			core = {
-				bold = true,
-				hidden = false,
 				playerIdentityOptions = {
 					horizontal = {
 						flag = true,
@@ -188,14 +147,6 @@ S.builtInLayouts = {
 						skill = true,
 					},
 				},
-				rosterNameModes = {
-					horizontal = "Full",
-					vertical = "Full",
-				},
-				scaleMultiplier = 1,
-				showFocus = true,
-				showResources = true,
-				showValues = true,
 				transparency = 0.42307621,
 				vertical = false,
 				windowHeights = {
@@ -211,7 +162,6 @@ S.builtInLayouts = {
 			},
 			events = {
 				height = 299.298218,
-				hidden = false,
 				opacity = 0.33706456,
 				width = 268.048157,
 				x = 0.86723369,
@@ -220,36 +170,20 @@ S.builtInLayouts = {
 			fontSizes = {
 				core = 15,
 			},
-			hiddenWindows = {},
 			info = {
-				bold = true,
 				height = 196.179352,
-				hidden = false,
-				nativeDisplay = {
-					alwaysShow = false,
-					displayMapPosition = false,
-					showBuilderBuildlist = true,
-				},
-				opacity = 0.60000002,
 				width = 342.631592,
 				x = 0.83029199,
 				y = 0.93226039,
 			},
-			largeFonts = false,
 			music = {
 				height = 38.0116692,
-				nativeDisplay = {
-					showGUI = true,
-				},
 				width = 342.631592,
 				x = 0.83029199,
 				y = 0.96671754,
 			},
 			player = {
-				bold = true,
 				height = 699.999939,
-				hidden = false,
-				nameMode = "Full",
 				opacity = 0.40043864,
 				orientationSizes = {
 					horizontal = {
@@ -257,19 +191,13 @@ S.builtInLayouts = {
 						width = 600,
 					},
 				},
-				placementVersion = 1,
-				showLabs = true,
-				showUnits = true,
 				vertical = true,
 				width = 342.631592,
 				x = 0.83029199,
 				y = 0.90585232,
 			},
 			teamArmy = {
-				bold = true,
 				height = 121.473694,
-				hidden = false,
-				layoutVersion = 2,
 				opacity = 0.17850879,
 				orientationSizes = {
 					horizontal = {
@@ -277,8 +205,6 @@ S.builtInLayouts = {
 						width = 758.982544,
 					},
 				},
-				showLabels = true,
-				showMetrics = true,
 				vertical = true,
 				width = 422.105255,
 				x = 0,
@@ -296,9 +222,7 @@ S.builtInLayouts = {
 		height = 1440,
 		layout = {
 			chat = {
-				bold = true,
 				height = 475.78952,
-				hideBody = false,
 				nameMode = "Full",
 				showTimestamps = true,
 				transparency = 0.59254372,
@@ -307,8 +231,6 @@ S.builtInLayouts = {
 				y = 0.61388892,
 			},
 			core = {
-				bold = true,
-				hidden = false,
 				playerIdentityOptions = {
 					horizontal = {
 						flag = true,
@@ -323,14 +245,6 @@ S.builtInLayouts = {
 						skill = true,
 					},
 				},
-				rosterNameModes = {
-					horizontal = "Full",
-					vertical = "Full",
-				},
-				scaleMultiplier = 1,
-				showFocus = true,
-				showResources = true,
-				showValues = true,
 				transparency = 0.42307621,
 				vertical = true,
 				windowHeights = {
@@ -346,7 +260,6 @@ S.builtInLayouts = {
 			},
 			events = {
 				height = 350.526367,
-				hidden = false,
 				opacity = 0.33706456,
 				width = 471.578949,
 				x = 0.86976743,
@@ -357,36 +270,20 @@ S.builtInLayouts = {
 				player = 21,
 				teamArmy = 15,
 			},
-			hiddenWindows = {},
 			info = {
-				bold = true,
 				height = 191.578934,
-				hidden = false,
-				nativeDisplay = {
-					alwaysShow = false,
-					displayMapPosition = false,
-					showBuilderBuildlist = true,
-				},
-				opacity = 0.60000002,
 				width = 474.736847,
 				x = 0.86889535,
 				y = 0.93472224,
 			},
-			largeFonts = false,
 			music = {
 				height = 51.578949,
-				nativeDisplay = {
-					showGUI = true,
-				},
 				width = 474.736847,
 				x = 0.86889535,
 				y = 0.96875,
 			},
 			player = {
-				bold = true,
 				height = 454.736877,
-				hidden = false,
-				nameMode = "Full",
 				opacity = 0.40043864,
 				orientationSizes = {
 					vertical = {
@@ -394,19 +291,13 @@ S.builtInLayouts = {
 						width = 545.391296,
 					},
 				},
-				placementVersion = 1,
-				showLabs = true,
-				showUnits = true,
 				vertical = false,
 				width = 1066.3158,
 				x = 0,
 				y = 0.30000001,
 			},
 			teamArmy = {
-				bold = true,
 				height = 117.052612,
-				hidden = false,
-				layoutVersion = 2,
 				opacity = 0.17850879,
 				orientationSizes = {
 					horizontal = {
@@ -418,8 +309,6 @@ S.builtInLayouts = {
 						width = 1212.63159,
 					},
 				},
-				showLabels = true,
-				showMetrics = true,
 				vertical = false,
 				width = 1243.15796,
 				x = 0.32587209,
@@ -434,6 +323,31 @@ S.builtInLayouts = {
 		width = 3440,
 	},
 }
+
+for _, preset in pairs(S.builtInLayouts) do
+	local layout = preset.layout
+	layout.hiddenWindows, layout.largeFonts = {}, false
+	local common = {
+		chat = { bold = true, hideBody = false },
+		core = {
+			bold = true, hidden = false, scaleMultiplier = 1, showFocus = true, showResources = true, showValues = true,
+			rosterNameModes = { horizontal = "Full", vertical = "Full" },
+		},
+		events = { hidden = false },
+		info = {
+			bold = true, hidden = false, opacity = 0.60000002,
+			nativeDisplay = { alwaysShow = false, displayMapPosition = false, showBuilderBuildlist = true },
+		},
+		music = { nativeDisplay = { showGUI = true } },
+		player = { bold = true, hidden = false, nameMode = "Full", placementVersion = 1, showLabs = true, showUnits = true },
+		teamArmy = { bold = true, hidden = false, layoutVersion = 2, showLabels = true, showMetrics = true },
+	}
+	for panel, defaults in pairs(common) do
+		for key, value in pairs(defaults) do
+			if layout[panel][key] == nil then layout[panel][key] = value end
+		end
+	end
+end
 
 function S.defaultLayout(width, height)
 	local best, bestDistance

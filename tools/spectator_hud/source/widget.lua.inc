@@ -10,8 +10,8 @@ function widget:GetInfo()
 		author = "26Projects, Codex; BAR controls by their original authors", date = "December 2026",
 		license = "GNU GPL, v2 or later", layer = 0, enabled = false,
 		replaces = Spring.GetSpectatingState() and Spring.GetConfigInt(S.enabledKey, 1) == 1 and {
-			"Spectator HUD", "AdvPlayersList", "AdvPlayersList Game Info", "AdvPlayersList Unit Totals", "AdvPlayersList Music Player New",
-			"Player-TV", "Clearmapmarks button", "Info", "Build menu", "Grid menu", "Order menu", "Scouter", "Ecostats", "Chat", "Top Bar", "Converter Usage", "Rejoin progress", "Vote interface",
+			"Spectator HUD", "AdvPlayersList", "AdvPlayersList Game Info", "AdvPlayersList Unit Totals",
+			"Clearmapmarks button", "Info", "Build menu", "Grid menu", "Order menu", "Scouter", "Ecostats", "Chat", "Top Bar", "Converter Usage",
 			Spring.IsReplay() and "Replay buttons" or nil } or {} }
 end
 

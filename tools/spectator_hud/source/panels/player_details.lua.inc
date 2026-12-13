@@ -89,18 +89,15 @@ end
 
 local PLAYER_FONT_BASE = 15
 
-local function playerPaneWidths()
-	if panel.vertical then return 180, 440 end
+local function playerPaneWidths(vertical)
+	if vertical then return 180, 440 end
 	return 600, 760
 end
 
 local function setPlayerVertical(enabled)
-	panel.orientationSizes[panel.vertical and "vertical" or "horizontal"] = { width = panel.width, height = panel.height }
-	panel.vertical = enabled
-	local saved = panel.orientationSizes[enabled and "vertical" or "horizontal"]
-	local _, referenceWidth = playerPaneWidths()
-	panel.width, panel.height = saved and tonumber(saved.width) or referenceWidth, saved and tonumber(saved.height) or 360
-	panel.offset, panel.unitScroll.offset, dirty = 0, 0, true
+	local _, referenceWidth = playerPaneWidths(enabled)
+	shell.setOrientation(panel, enabled, referenceWidth, 360)
+	panel.unitScroll.offset, dirty = 0, true
 end
 
 local function rebuild()
@@ -210,7 +207,7 @@ end
 
 local function layout()
 	local width, height = Spring.GetViewGeometry()
-	local minWidth, referenceWidth = playerPaneWidths()
+	local minWidth, referenceWidth = playerPaneWidths(panel.vertical)
 	panel.scale = math.min(Spring.GetConfigFloat("ui_scale", 1), width / math.max(380, minWidth), height / 240)
 	if not panel.defaultPlaced then
 		local music = WG.scouterMusicWindow and WG.scouterMusicWindow.GetPosition()
@@ -477,14 +474,7 @@ local function drawAdjust()
 			math.min(10, 84 / math.max(1, font:GetTextWidth(nameLabel))), "oc")
 		local toggleLeft, toggleY = panel.left + 274 * scale, panel.controlsTop - 17 * scale
 		label(BAR.I18N("ui.scouter.team_armies_vertical", { default = "Vertical" }), toggleLeft, toggleY - 3 * scale, 10, "o")
-		local mx, my = Spring.GetMouseState()
-		if draw and draw.Toggle then
-			draw.Toggle(toggleLeft + 44 * scale, toggleY - 7 * scale, toggleLeft + 80 * scale, toggleY + 7 * scale,
-				panel.vertical, mx >= toggleLeft + 44 * scale and mx <= toggleLeft + 80 * scale and math.abs(my - toggleY) <= 7 * scale)
-		elseif draw and draw.Button then
-			draw.Button(toggleLeft + 44 * scale, toggleY - 9 * scale, toggleLeft + 80 * scale, toggleY + 9 * scale)
-			label(BAR.I18N(panel.vertical and "ui.scouter.menu_on" or "ui.scouter.menu_off"), toggleLeft + 62 * scale, toggleY - 4 * scale, 9, "oc")
-		end
+		shell.drawOrientationToggle(draw, label, toggleLeft + 44 * scale, toggleY, scale, panel.vertical)
 		shell.drawOpacity(panel, scale, 4)
 	end
 	gl.Color(1, 1, 1, 1)
@@ -708,7 +698,7 @@ end
 
 function widget:MouseMove(x, y)
 	if panel.resize then
-		local minWidth, referenceWidth = playerPaneWidths()
+		local minWidth, referenceWidth = playerPaneWidths(panel.vertical)
 		shell.move(panel, self, x, y, minWidth, 220, referenceWidth, 360, PLAYER_FONT_BASE, true)
 		layout()
 	elseif panel.fadeDragging or panel.dragX then
@@ -745,7 +735,7 @@ function widget:SetConfigData(config)
 	panel.x, panel.y = tonumber(config.x) or 0.64, tonumber(config.y) or 0.76
 	panel.vertical = config.vertical ~= false
 	panel.orientationSizes = type(config.orientationSizes) == "table" and config.orientationSizes or {}
-	local minWidth, referenceWidth = playerPaneWidths()
+	local minWidth, referenceWidth = playerPaneWidths(panel.vertical)
 	panel.width, panel.height = math.max(minWidth, tonumber(config.width) or referenceWidth), math.max(220, tonumber(config.height) or 360)
 	dirty = true
 	panel.hidden = config.hidden == true

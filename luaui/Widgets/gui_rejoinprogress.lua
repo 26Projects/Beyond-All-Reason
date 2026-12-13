@@ -19,6 +19,7 @@ local mathFloor = math.floor
 local spGetGameFrame = Spring.GetGameFrame
 
 local showRejoinUI = false
+local placementProvider
 local CATCH_UP_THRESHOLD = 11 * Game.gameSpeed -- only show the window if behind this much
 local UPDATE_RATE_F = 5 -- frames
 local UPDATE_RATE_S = UPDATE_RATE_F / Game.gameSpeed
@@ -92,7 +93,7 @@ end
 local function buildStaticRejoin()
 	local area = rejoinArea
 
-	if not dlistRejoinGuishader then
+	if not placementProvider and not dlistRejoinGuishader then
 		dlistRejoinGuishader = gl.CreateList(function()
 			RectRound(area[1], area[2], area[3], area[4], 5.5 * widgetScale, 0, 0, 1, 1)
 		end)
@@ -329,7 +330,7 @@ function widget:Update(dt)
 			if framesLeft > CATCH_UP_THRESHOLD then
 				if not showRejoinUI then
 					showRejoinUI = true
-					buildStaticRejoin()
+					if not placementProvider then buildStaticRejoin() end
 				end
 				updateRejoinState()
 			elseif showRejoinUI then
@@ -342,7 +343,7 @@ function widget:Update(dt)
 end
 
 function widget:DrawScreen()
-	if dlistRejoinStatic and showRejoinUI then
+	if not placementProvider and dlistRejoinStatic and showRejoinUI then
 		gl.CallList(dlistRejoinStatic)
 		drawRejoinDynamic()
 	end
@@ -372,7 +373,7 @@ function widget:ViewResize()
 	deleteStaticDList()
 	deleteGuiShaderDList()
 
-	if showRejoinUI and serverFrame then
+	if not placementProvider and showRejoinUI and serverFrame then
 		buildStaticRejoin()
 		updateRejoinState()
 	end
@@ -397,9 +398,31 @@ function widget:RecvLuaMsg(msg, playerID)
 	end
 end
 
+local function drawAtExternalPlacement()
+	if not placementProvider or not showRejoinUI then return end
+	local left, bottom, right, top = placementProvider(vsx, vsy, width, height, ui_scale)
+	if not left then return end
+	if left ~= rejoinArea[1] or bottom ~= rejoinArea[2] or right ~= rejoinArea[3] or top ~= rejoinArea[4] then
+		rejoinArea[1], rejoinArea[2], rejoinArea[3], rejoinArea[4] = left, bottom, right, top
+		updateGeometry()
+		deleteStaticDList()
+	end
+	if not dlistRejoinStatic then buildStaticRejoin() end
+	gl.Scissor(mathFloor(left), mathFloor(bottom), mathFloor(right - left), mathFloor(top - bottom))
+	gl.CallList(dlistRejoinStatic)
+	drawRejoinDynamic()
+	gl.Scissor(false)
+end
+
 function widget:Initialize()
 	widget:ViewResize()
 	WG.rejoin = {}
+	WG.rejoin.SetPlacementProvider = function(provider)
+		if placementProvider == provider then return end
+		placementProvider = provider
+		widget:ViewResize()
+	end
+	WG.rejoin.DrawAtExternalPlacement = drawAtExternalPlacement
 	WG.rejoin.showingRejoining = function()
 		return showRejoinUI
 	end

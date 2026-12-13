@@ -259,23 +259,20 @@ local function drawTeamBars(teamBars, metrics, left, right, metricTop, label, fo
 	end
 end
 
-local function paneWidths()
-	if window.vertical then return 360, 480 end
+local function paneWidths(vertical)
+	if vertical then return 360, 480 end
 	return 720, 880
 end
 
 local function setVertical(enabled)
-	window.orientationSizes[window.vertical and "vertical" or "horizontal"] = { width = window.width, height = window.height }
-	window.vertical, window.offset = enabled, 0
-	local saved = window.orientationSizes[enabled and "vertical" or "horizontal"]
-	local _, referenceWidth = paneWidths()
-	window.width, window.height = saved and tonumber(saved.width) or referenceWidth, saved and tonumber(saved.height) or 92
+	local _, referenceWidth = paneWidths(enabled)
+	shell.setOrientation(window, enabled, referenceWidth, 92)
 	window.teamMenu = nil
 end
 
 local function layout()
 	local width, height = Spring.GetViewGeometry()
-	local minWidth, referenceWidth = paneWidths()
+	local minWidth, referenceWidth = paneWidths(window.vertical)
 	window.scale = math.min(Spring.GetConfigFloat("ui_scale", 1), width / minWidth)
 	window.w = math.min(width, math.max(minWidth, window.width) * window.scale)
 	window.fontSize = S.manualFontSizes.teamArmy or S.scaledFontSize(window.w / window.scale, math.min(height / window.scale, window.height), referenceWidth, 92, 11)
@@ -376,15 +373,7 @@ local function drawAdjust(label, font)
 		label(BAR.I18N(window.showLabels and "ui.scouter.labels_on" or "ui.scouter.labels_off", { default = window.showLabels and "Labels on" or "Labels off" }), window.left + 250 * scale, window.controlsTop - 18 * scale, 10, "oc")
 		local toggleY = window.controlsTop - 65 * scale
 		label(BAR.I18N("ui.scouter.team_armies_vertical", { default = "Vertical" }), window.left + 8 * scale, toggleY - 3 * scale, 10)
-		local toggleLeft = window.left + 94 * scale
-		local mx, my = Spring.GetMouseState()
-		if draw.Toggle then
-			draw.Toggle(toggleLeft, toggleY - 7 * scale, toggleLeft + 36 * scale, toggleY + 7 * scale,
-				window.vertical, mx >= toggleLeft and mx <= toggleLeft + 36 * scale and math.abs(my - toggleY) <= 7 * scale)
-		else
-			draw.Button(toggleLeft, toggleY - 9 * scale, toggleLeft + 36 * scale, toggleY + 9 * scale)
-			label(BAR.I18N(window.vertical and "ui.scouter.menu_on" or "ui.scouter.menu_off"), toggleLeft + 18 * scale, toggleY - 4 * scale, 9, "oc")
-		end
+		shell.drawOrientationToggle(draw, label, window.left + 94 * scale, toggleY, scale, window.vertical)
 		local a, b = selectedPair()
 		local rowScale = window.multiTeamScale
 		if draw.Button then
@@ -659,7 +648,7 @@ function widget:MouseMove(x, y)
 		local offset = window.teamScroller:drag(y, true); if offset then window.menuOffset = offset end
 	elseif S.dragContentScrollbar(window, x, y, true) then return true
 	else
-		local minWidth, referenceWidth = paneWidths()
+		local minWidth, referenceWidth = paneWidths(window.vertical)
 		shell.move(window, self, x, y, minWidth, 92, referenceWidth, 92)
 	end
 	layout()
@@ -695,7 +684,7 @@ function widget:SetConfigData(config)
 	if not config.layoutVersion and (savedHeight == 108 or savedHeight == 106) then savedHeight = 92 end
 	window.vertical = config.vertical ~= false
 	window.orientationSizes = type(config.orientationSizes) == "table" and config.orientationSizes or {}
-	local minWidth, referenceWidth = paneWidths()
+	local minWidth, referenceWidth = paneWidths(window.vertical)
 	window.width, window.height = math.max(minWidth, tonumber(config.width) or referenceWidth), math.max(92, savedHeight)
 	window.hidden = config.hidden == true
 	window.showLabels = config.showLabels ~= false

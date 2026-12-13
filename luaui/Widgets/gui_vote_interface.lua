@@ -75,6 +75,16 @@ local function isTeamPlayer(playerName)
 	return false
 end
 
+local placementProvider
+
+local function deleteVoteBlur()
+	-- A registered list is owned by the GUI shader.
+	if not (WG.guishader and WG.guishader.DeleteDlist("voteinterface")) and dlistGuishader then
+		gl.DeleteList(dlistGuishader)
+	end
+	dlistGuishader = nil
+end
+
 local function CloseVote()
 	voteEndTime = nil
 	voteEndText = nil
@@ -90,11 +100,7 @@ local function CloseVote()
 		voteName = nil
 		weAreVoteOwner = nil
 		eligibleToVote = false
-		-- (the guishader deletes the list it holds; one it does not know is deleted here)
-		if not (WG.guishader and WG.guishader.DeleteDlist("voteinterface")) and dlistGuishader then
-			gl.DeleteList(dlistGuishader)
-		end
-		dlistGuishader = nil
+		deleteVoteBlur()
 	end
 end
 
@@ -174,7 +180,16 @@ local function StartVote(name) -- when called without params its just to refresh
 
 		hovered = nil
 
-		windowArea = { xpos - (width / 2), ypos - (height / 2), xpos + (width / 2), ypos + (height / 2) }
+		local left, bottom, right, top = xpos - width / 2, ypos - height / 2, xpos + width / 2, ypos + height / 2
+		if placementProvider then
+			left, bottom, right, top = placementProvider(left, bottom, right, top, vsx, vsy)
+			if not left then
+				windowArea = nil
+				return
+			end
+			xpos, ypos = left + width / 2, top - height / 2
+		end
+		windowArea = { left, bottom, right, top }
 		closeButtonArea = {
 			(xpos + (width / 2)) - (height / 2),
 			ypos + mathFloor(height / 6),
@@ -549,7 +564,7 @@ local function StartVote(name) -- when called without params its just to refresh
 	end)
 
 	-- background blur: its list made again only when the window moved or changed size
-	if WG.guishader then
+	if WG.guishader and not placementProvider then
 		local b, w = blurArea, windowArea
 		if not dlistGuishader or b[1] ~= w[1] or b[2] ~= w[2] or b[3] ~= w[3] or b[4] ~= w[4] then
 			if dlistGuishader then
@@ -653,10 +668,6 @@ function widget:Update(dt)
 	if voteEndTime and os.clock() > voteEndTime then
 		CloseVote()
 	end
-end
-
-function widget:Initialize()
-	widget:ViewResize()
 end
 
 function widget:GameFrame(n)
@@ -841,8 +852,8 @@ function widget:AddConsoleLine(lines, priority)
 	end
 end
 
-function widget:MousePress(x, y, button)
-	if voteDlist and eligibleToVote and not voteEndText and button == 1 then
+local function pressVoteButton(x, y, button)
+	if voteDlist and windowArea and eligibleToVote and not voteEndText and button == 1 then
 		if math_isInRect(x, y, windowArea[1], windowArea[2], windowArea[3], windowArea[4]) then
 			-- (nothing while minimized: its buttons do not show)
 			local pressed = buttonAt(x, y)
@@ -861,21 +872,49 @@ function widget:MousePress(x, y, button)
 	end
 end
 
+function widget:MousePress(x, y, button)
+	if not placementProvider then return pressVoteButton(x, y, button) end
+end
+
 function widget:Shutdown()
 	CloseVote()
+	WG.voteInterface = nil
+end
+
+local function getVotePosition()
+	if voteDlist and windowArea and (not WG.topbar or not WG.topbar.showingQuit()) then return windowArea end
+end
+
+local function drawVote()
+	if not getVotePosition() then return end
+	if eligibleToVote then
+		local x, y = spGetMouseState()
+		if buttonAt(x, y) ~= hovered then StartVote() end
+	end
+	gl.CallList(voteDlist)
 end
 
 function widget:DrawScreen()
-	if voteDlist then
-		if not WG.topbar or not WG.topbar.showingQuit() then
-			if eligibleToVote then
-				-- drawn again when the mouse comes onto another button or leaves one
-				local x, y, _ = spGetMouseState()
-				if buttonAt(x, y) ~= hovered then
-					StartVote() -- refresh
-				end
-			end
-			gl.CallList(voteDlist)
-		end
-	end
+	if not placementProvider then drawVote() end
+end
+
+function widget:Initialize()
+	widget:ViewResize()
+	WG.voteInterface = {
+		SetPlacementProvider = function(provider)
+			if placementProvider == provider then return end
+			if provider and dlistGuishader then deleteVoteBlur() end
+			placementProvider = provider
+			if voteDlist then StartVote() end
+		end,
+		GetPosition = getVotePosition,
+		RefreshPlacement = function()
+			if voteDlist then StartVote() end
+		end,
+		DrawAtExternalPlacement = function()
+			if placementProvider then drawVote() end
+		end,
+		IsButton = function(x, y) return buttonAt(x, y) ~= nil end,
+		PressButton = pressVoteButton,
+	}
 end
