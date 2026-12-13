@@ -71,7 +71,58 @@ source and the rebuilt download together so the raw GitHub link stays current.
   replace matching resolution entries. Other profiles are kept, and a profile
   for the current resolution is applied immediately.
 
-### Code compaction TODOs
+### Remaining TODOs
+
+#### 1. Functionality and regression checks
+
+- [ ] **Team Armies interface** — Make the Teams / Players comparison switch
+  easy to find and verify that both modes work in game. Organize the comparison
+  controls and Adjust UI layout in both orientations, including the left/right selectors.
+
+
+- [ ] **Catching Up and votes** — Reproduce the disappearing Catching Up
+  window during live catch-up, including with Team Armies docked at the bottom.
+  Verify progress through completion and test the active vote and Team Resign overlays.
+- [ ] **Minimap and shared windows** — Check initial placement and click priority
+  with live PiP enabled and disabled. Verify manual drag overlap, resizing, and
+  font controls where supported.
+- [ ] **Roster and Team Armies** — Smoke-test both layouts, scrolling, roster
+  toggles, team and player comparisons, and labels.
+- [ ] **Player Details color cleanup** — Add color markers before numeric values
+  where they identify a player or category. Review which labels and values use
+  the player color and which stay white for readability in both layouts.
+- [ ] **Player Details and Unit Details** — Switch players, scroll and click
+  unit icons, and verify hover and selected unit cards update.
+- [ ] **Chat and Events** — Check timestamps, emoji, and scroll position during
+  a resize. Verify Events history scrolling and that first geo, fusion, and AFUS
+  appear once per player in game.
+  Verify that the Events tab uses the new milestone colors for fusion, AFUS, and geo.
+- [ ] **Music and Replay Controls** — Verify track updates and exercise speed,
+  pause, and resume in a short replay.
+
+#### 2. Performance measurements
+
+- [ ] **Live pointer and allocations** — Move the pointer across panels away
+  from the Scouter switch. Capture natural IsAbove calls and use Widget Selector
+  for allocation rates. Measure roster overlays separately from cached rows.
+- [ ] **Late-game comparison, when a replay is already running** — At a slowdown,
+  record replay time and speed. Keep the camera fixed, sample FPS for 10–15 seconds
+  each with Scouter on, off, and back on, and save the profiler screenshot.
+
+#### 3. Cleanup and follow-ups
+
+- [ ] **Adjust UI** — Share placement and hit bounds for the font, opacity,
+  and bold controls in Player Details and Team Armies.
+- [ ] **Default layouts** — Refine the 1366 × 768, 1920 × 1080, and 3440 × 1440 presets.
+- [ ] **Target the measured bottleneck** — If pregame remains slow, split roster row
+  and toolbar rebuild measurements. If roster overlays or match-data scans are
+  costly, reduce their work while preserving Focus and army-loss sampling. Repeat
+  the affected panel's checks with full graphics and compare draw time and allocations.
+- [ ] **Conditional improvements** — If drag or resize spikes, measure an outline
+  preview. Consider an optional Performance mode if the matched replay still shows
+  a substantial gap.
+
+### Completed code compaction
 
 - [x] **Music** — Keep BAR's playlists and playback running behind Scouter's
   toolbar. The native toolbar resumes when Scouter releases it.
@@ -95,9 +146,6 @@ source and the rebuilt download together so the raw GitHub link stays current.
 - [x] **Clear Map Markers** — BAR owns the eraser button, one-time clearing,
   and continuous clearing. Scouter supplies its toolbar position. Older BAR
   builds keep the stock eraser button.
-- [ ] **Window adjustments** — Consolidate repeated Adjust UI button placement
-  and hit bounds. Start with the font, opacity, and bold controls shared by
-  Player Details and Team Armies. Keep their panel-specific buttons in place.
 - [x] **Orientation and saved sizes** — Player Details and Team Armies share
   their orientation toggle drawing and per-mode size restore. They keep their
   own size limits and existing saved layouts.
@@ -113,12 +161,12 @@ control of a team also share its stats. The comparison includes estimated map
 control and recent army losses. Use **Compare teams** to return to the saved
 team pair.
 
-### Event tracker TODOs
+### Event tracker milestones
 
 - [x] Track when each player first brings geothermal power, fusion, and
   advanced fusion (AFUS) online. Check that each milestone appears once.
 
-### Performance TODOs
+### Performance work and results
 
 - [x] Record a late-game baseline. After advancing a replay at 4× until the
   machine was struggling, BAR's original UI ran at 35–47 FPS and Scouter ran
@@ -135,38 +183,21 @@ team pair.
 - [x] Report panel draw and hit-test time, cache rebuild counts, game-frame range,
   and average FPS in one summary.
 - [x] Capture all active standalone draw paths together in a live match.
-- [ ] Capture with the pointer away from the Scouter switch to exercise panel hit tests.
 
 - [x] Capture pregame and early-match draw time and cache rebuilds in the
   same spectator match at 3440 × 1440. Over two eight-second samples,
   draw time was 1.555 ms/frame pregame and 1.722 ms/frame at frames 150–389.
   Fixed pointer probes averaged 16.0 and 33.9 µs/call respectively.
   BAR made no natural `IsAbove` calls with the pointer idle.
-- [ ] Measure allocation rates separately with BAR's widget profiler.
 
 #### 2. Check the windows in a short replay — Codex
 
-- [ ] **Main Scouter roster** — Switch layouts, scroll, and toggle a column.
-- [ ] **Team Armies** — Switch comparison teams and toggle labels.
-- [ ] **Player Details** — Switch players, scroll the unit icons, and click one.
-- [ ] **Unit Details** — Hover two different units and check that the card updates.
-- [ ] **Chat** — Scroll history and toggle timestamps.
-- [ ] **Scouter Events** — Check that a new event appears and history scrolls.
-- [ ] **Music** — Check that playback information updates.
-- [ ] **Replay Controls** — Change speed, pause, and resume.
 - [x] Verify BAR restores Vote interface and Rejoin progress when Scouter is toggled off.
-- [ ] **Team Resign / Votes and Catch-up** — Check active overlays in-game.
-- [ ] **Catching Up disappears** — Investigate why the progress window can
-  disappear while the game is still catching up. Check whether it stays
-  visible until catch-up finishes and whether it returns when Scouter is toggled.
-- [ ] **Shared window behavior** — On a changed panel, check that it initially
-  clears the minimap. Then test drag, resize, and font controls where supported.
 
 #### 3. Improve the slowest window — Codex
 
 - [x] Profile a live match and prioritize Team Armies and Player Details.
   Both were above 70 ms of draw callback time per second in the first capture.
-- [ ] **Roster**, if it leads — Reuse rows when their displayed values stay the same.
 - [x] **Team Armies** — Cache bar graphics and keep hover tooltips live.
   Observed 75.15 ms/s before and 32.27 ms/s after in separate live samples.
 - [x] **Player Details** — Reuse the visible unit icons and count badges.
@@ -175,8 +206,6 @@ team pair.
   that the first visible live values do rebuild them.
 - [x] Record main roster cache rebuild counts in the matched capture.
   The profiler counted 15 in both phases across the roster and its toolbar.
-- [ ] If pregame still feels slow, isolate roster row rebuilds from toolbar rebuilds
-  in a warmed-up pregame sample.
 - [x] **Player Details text** — Cache text widths and replay summary graphics
   between data or layout changes. Observed 70.84 ms/s before and 18.30 ms/s
   after in separate live samples.
@@ -184,48 +213,25 @@ team pair.
   Observed 35.37 ms/s before and 24.00 ms/s after in separate live samples.
 - [x] **Chat and Events** — Both already cache wrapped rows. Reuse Chat wraps
   on position-only and height-only moves and cache the Events timestamp width.
-- [ ] Verify timestamps, emoji, and scroll position during a live resize.
-- [ ] **Roster overlays** — Measure the live overlays separately from the
-  cached rows. Check whether static portions can be replayed while hover
-  and camera indicators still respond immediately.
-- [ ] Repeat the changed window's short check. Compare draw time and allocations
-  before and after with the full graphics enabled.
 
 Live samples were taken at different points in the same match. They identify
 where callback time moved. Overall FPS needs a matched replay comparison.
 
-#### 4. Repeat the late-game comparison — When you have time
-
-- [ ] Use a replay you're already running. At the slowdown, note the replay
-  time and speed, then leave the camera still.
-- [ ] With Scouter **on**, watch FPS for 10–15 seconds and capture the panel summary.
-- [ ] Switch Scouter **off** and write down the FPS range over 10–15 seconds.
-- [ ] Switch Scouter **on** again and write down the FPS range over 10–15 seconds.
-- [ ] Save the three ranges and the profiler screenshot. One replay is enough
-  for this pass.
-
-#### 5. Follow up where it still feels slow — Codex
+#### 4. Idle cost and input
 
 - [x] **Scouter off-state usage** — Cache the toolbar icon, skip panel work, and
   check the icon position and takeover state at most four times per second
   during steady idle. Only check the minimap for pointer hits on the icon.
-- [ ] Recheck the off-state CPU and allocation rate in Widget Selector after
-  the profiler settles. The earlier reading was 0.5% CPU and 74k allocations.
+- [x] Verify off-state usage in Widget Selector. The idle patch measured
+  0.2% CPU and 1k allocations, down from the recent baseline of 0.6% and 45k.
+  The earlier baseline was 0.5% and 74k. The toolbar button turned Scouter
+  back on, and the local Chat input fix was confirmed in game.
 - [x] **Mouse hit testing** — Reject pointer misses outside the last drawn roster,
   Chat, Player Details, Team Armies, Music, Events, and Replay Controls bounds. Keep a live hit test for controls and other panels.
 - [x] Compare fixed pointer checks in pregame and early match.
-- [ ] Measure natural `IsAbove` calls while moving the pointer across windows.
 - [x] **Initial minimap placement** — Snapshot the bounds before the first active
   draw and on viewport changes. Move windows under it after dragging while the
   minimap keeps input priority.
-- [ ] Confirm initial placement, drag overlap, and click priority with live PiP.
-- [ ] **Match data sampling** — Check the cost and frequency of roster unit
-  scans and toolbar team counts. If they show up in the profile, reuse
-  equivalent counts or spread independent refreshes across frames while
-  preserving the sampling intervals used by Focus and army-loss tracking.
-- [ ] If dragging or resizing causes a spike, measure it and try an outline preview.
-- [ ] If Scouter is still much slower during normal viewing, use the report to
-  pick the next window. Consider an optional Performance mode if the gap persists.
 
 ## Earlier Spectator HUD prototype
 
