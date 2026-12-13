@@ -77,13 +77,19 @@ source and the rebuilt download together so the raw GitHub link stays current.
 
 - [x] **Team Armies interface** — Give Teams and Players dedicated buttons and
   keep both side selectors and their open lists inside Adjust UI.
+- [x] **Team Armies heading** — Remove the comparison heading in both modes and its
+  extra row. The patch is installed in the local widget.
+- [ ] Verify the comparison heading is gone in both layouts after reloading LuaUI.
 - [ ] Verify the Team Armies comparison controls and drop-down placement in game
   in both orientations.
 
 
-- [ ] **Catching Up and votes** — Reproduce the disappearing Catching Up
-  window during live catch-up, including with Team Armies docked at the bottom.
-  Verify progress through completion and test the active vote and Team Resign overlays.
+- [x] **Catching Up and votes** — Add fallback placement above bottom-docked
+  Team Armies. Verify in Lua that Catching Up clears on completion and that
+  native vote buttons send the expected commands across consecutive votes.
+- [ ] Verify Catching Up through completion during a live rejoin with Team
+  Armies docked at the bottom. Check the vote and Team Resign overlays when
+  they next appear in game.
 - [ ] **Minimap and shared windows** — Check initial placement and click priority
   with live PiP enabled and disabled. Verify manual drag overlap, resizing, and
   font controls where supported.
@@ -103,6 +109,14 @@ source and the rebuilt download together so the raw GitHub link stays current.
 
 #### 2. Performance measurements
 
+- [ ] **Intermittent usage spikes** — In-game readings fluctuate from 3–5% CPU
+  and roughly 400 kB–1 MB/s of allocations to 8–12% CPU and sometimes over 2 MB/s.
+  One screenshot captured 8.7% CPU and 1855 kB/s. Compare Widget Selector
+  **Show data** readings in both ranges and note the visible panels and pointer
+  location to identify which callbacks account for the change.
+  The swings repeat rhythmically. Two captures showed 7.4% CPU at 654 kB/s and
+  9.2% CPU at 2336 kB/s. Time several cycles with a fixed camera and pointer,
+  then compare the interval with scheduled refreshes and cache rebuilds.
 - [ ] **Live pointer and allocations** — Move the pointer across panels away
   from the Scouter switch. Capture natural IsAbove calls and use Widget Selector
   for allocation rates. Measure roster overlays separately from cached rows.
@@ -111,6 +125,9 @@ source and the rebuilt download together so the raw GitHub link stays current.
   each with Scouter on, off, and back on, and save the profiler screenshot.
 
 #### 3. Cleanup and follow-ups
+
+- [ ] **Team Armies horizontal wrapping** — Let team entries wrap in horizontal
+  mode. Verify in game with many teams, narrow and wide windows, and resizing.
 
 - [ ] **Adjust UI** — Share placement and hit bounds for the font, opacity,
   and bold controls in Player Details and Team Armies.

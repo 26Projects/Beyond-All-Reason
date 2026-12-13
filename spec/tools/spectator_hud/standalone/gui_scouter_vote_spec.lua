@@ -100,6 +100,16 @@ describe("Scouter vote window", function()
 		assert.is_true(scouter:MousePress(area[1] + 20, area[2] + 20, 1))
 		assert.equals("say !vote y", command)
 
+		native:AddConsoleLine('> [Host] * Ally called a vote for command "stop" [!vote y, !vote n, !vote b]')
+		area = assert(env.WG.scouterVote.GetPosition())
+		assert.is_true(scouter:MousePress(area[1] + (area[3] - area[1]) * 0.75, area[2] + 20, 1))
+		assert.equals("say !vote n", command)
+
+		native:AddConsoleLine('> [Host] * Ally called a vote for command "resign Ally TEAM" [!vote y, !vote n, !vote b]')
+		area = assert(env.WG.scouterVote.GetPosition())
+		assert.is_true(scouter:MousePress(area[3] - 12, area[4] - 10, 1))
+		assert.equals("say !vote b", command)
+
 		scouter:Shutdown()
 		native:DrawScreen()
 		assert.equals(2, draws)

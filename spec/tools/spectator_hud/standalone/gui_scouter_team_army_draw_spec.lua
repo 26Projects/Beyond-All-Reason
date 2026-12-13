@@ -149,7 +149,7 @@ describe("Scouter Team Armies drawing", function()
 		assert.equals(2, batches)
 		assert.equals(2, builds)
 		assert.is_nil(printed.Land)
-		assert.is_true(printed["Team comparison bars"])
+		assert.is_nil(printed["Team comparison bars"])
 
 		local top, left, _, right = (unpack or table.unpack)(env.WG.scouterTeamArmy.GetPosition())
 		widget:MousePress(right - 39, top - 10, 1)

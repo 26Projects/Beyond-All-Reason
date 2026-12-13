@@ -8,6 +8,7 @@ describe("Scouter Catching Up window", function()
 		local shell = assert(source:match("(local function paintShellButton.-)S%.model ="))
 		local factory = assert(source:match("(S%.factories%.rejoin = .-return widget%s+end)"))
 		local frame, teamBottom, drawnBottom, draws, blurLists = 20, 2, nil, 0, 0
+		local blockBelowTeam
 		local function noop() end
 		local native = {}
 		local env = setmetatable({
@@ -15,7 +16,8 @@ describe("Scouter Catching Up window", function()
 			S = {
 				factories = {},
 				minimap = { revision = 0 },
-				minimapOffset = function()
+				minimapOffset = function(_, bottom)
+					if blockBelowTeam and bottom < teamBottom then return end
 					return 0, 0
 				end,
 				recordWindow = function(_, _, bottom)
@@ -39,7 +41,7 @@ describe("Scouter Catching Up window", function()
 					end,
 					RemoveDlist = noop,
 				},
-				scouterTeamArmy = { GetPosition = function() return { 100, 0, teamBottom } end },
+				scouterTeamArmy = { GetPosition = function() return { teamBottom + 98, 0, teamBottom, 1920 } end },
 				FlowUI = { Draw = { RectRound = noop, TexturedRectRound = noop } },
 				fonts = { getFont = function() return setmetatable({}, { __index = function() return noop end }) end },
 			},
@@ -72,24 +74,28 @@ describe("Scouter Catching Up window", function()
 		native:DrawScreen()
 		assert.equals(0, draws)
 		scouter:DrawScreen()
-		assert.is_true(drawnBottom > 0)
+		assert.equals(130, drawnBottom)
 		assert.equals(1, draws)
 		assert.equals(0, blurLists)
 
-		teamBottom = 800
+		teamBottom = 600
 		scouter:DrawScreen()
-		assert.equals(722, drawnBottom)
+		assert.equals(522, drawnBottom)
+		blockBelowTeam = true
+		scouter:DrawScreen()
+		assert.equals(728, drawnBottom)
+		blockBelowTeam = false
 
 		scouter:Shutdown()
 		native:DrawScreen()
-		assert.equals(3, draws)
+		assert.equals(4, draws)
 		assert.equals(1, blurLists)
 
 		scouter:Initialize()
 		frame = 1500
 		native:Update(1)
 		scouter:DrawScreen()
-		assert.equals(3, draws)
+		assert.equals(4, draws)
 		assert.is_false(env.WG.rejoin.showingRejoining())
 	end)
 end)

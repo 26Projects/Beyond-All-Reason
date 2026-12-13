@@ -7,7 +7,7 @@ S.windowControls = {
 	{ "clear", "clear_markers", "Clear Map Markers" }, { "rejoin", "catchup", "Catch-up Progress" },
 	{ "vote", "vote_window", "Votes and Team Resign" },
 }
-S.drawOrder = { "core", "music", "clear", "info", "chat", "player", "teamArmy", "rejoin", "events", "vote", "replay" }
+S.drawOrder = { "core", "music", "clear", "info", "chat", "player", "teamArmy", "events", "rejoin", "vote", "replay" }
 S.mouseOrder = { "replay", "vote", "events", "teamArmy", "player", "chat", "indicators", "info", "camera", "clear", "music", "core" }
 if Spring.IsReplay() then
 	S.windowControls[#S.windowControls + 1] = { "replay", "replay_controls", "Replay Controls" }

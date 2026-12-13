@@ -321,7 +321,6 @@ local function layout()
 	if metricBars then
 		if window.vertical then rows = rows + metricCount
 		else rows = math.max(#primaryMetrics, #secondaryMetrics + #mapMetrics + rows) end
-		if allTeams() and #metricBars > 2 then rows = rows + 1 end
 	end
 	local toolbarScale = S.toolbarScale(window.scale, window.fontSize, 11, window.w, 360)
 	window.toolbarScale = toolbarScale
@@ -489,7 +488,7 @@ function widget:GetTooltip(x, y)
 	return "Team army makeup: Land / Sea / Air"
 end
 
-local function drawTeamContent(a, b, stacked, selectedBars, metricHeading)
+local function drawTeamContent(a, b, stacked, selectedBars)
 	local scale = window.scale
 	metricHitCount = 0
 	local labelWidth = 24 * scale
@@ -508,10 +507,6 @@ local function drawTeamContent(a, b, stacked, selectedBars, metricHeading)
 	local left, right = window.left + 8 * scale, window.right - 8 * scale
 	local rowPitch = window.rowHeight * scale
 	local metricTop = window.controlsTop + window.offset * scale
-	if bars and #bars > 2 then
-		metricTop = metricTop - rowPitch
-		drawText.metricLabel(metricHeading, left, metricTop, 11)
-	end
 
 	local domainTop = metricTop
 	local domainLeft = left
@@ -621,9 +616,8 @@ function widget:DrawScreen()
 		bars = first and second and comparisonBars
 	end
 	if not stacked then comparisonNames[1], comparisonNames[2] = teamName(a), teamName(b) end
-	local metricHeading = bars and #bars > 2 and BAR.I18N("ui.scouter.team_metrics", { default = "Team comparison bars" })
 	gl.Scissor(math.floor(window.left), math.floor(window.bodyBottom), math.floor(window.w), math.max(0, math.floor(window.controlsTop - window.bodyBottom)))
-	S.cachedPaint(self.paintCache, "bars", drawTeamContent, a, b, stacked, bars, metricHeading,
+	S.cachedPaint(self.paintCache, "bars", drawTeamContent, a, b, stacked, bars,
 		sides, metricBars, colorRevision, comparisonNames[1], comparisonNames[2], window.left, window.right,
 		window.controlsTop, window.offset, window.scale, window.fontSize, window.vertical, window.showLabels, font)
 	gl.Scissor(false)

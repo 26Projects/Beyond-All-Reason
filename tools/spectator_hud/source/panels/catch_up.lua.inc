@@ -3,13 +3,26 @@ S.factories.rejoin = function(widget)
 
 	local function placeProgress(viewWidth, viewHeight, width, height, uiScale)
 		local panel = WG.scouterTeamArmy and WG.scouterTeamArmy.GetPosition()
-		local defaultTop = viewHeight - 8 * uiScale
-		local top = panel and panel[3] - 30 or defaultTop
-		if top < height or top > viewHeight then top = defaultTop end
 		local center = math.floor(viewWidth * 0.5)
-		local halfWidth, halfHeight = math.floor(width * 0.5), math.floor(height * 0.5)
-		local left, bottom, right, placedTop = S.windowShell.avoidMinimap(center - halfWidth, top - 2 * halfHeight,
-			center + halfWidth, top, viewWidth, viewHeight)
+		local halfWidth = math.floor(width * 0.5)
+		local drawnHeight = 2 * math.floor(height * 0.5)
+		local gap = 30
+		local defaultTop = math.max(drawnHeight, viewHeight - 8 * uiScale)
+		local function tryPlacement(top)
+			if top < drawnHeight or top > viewHeight then return end
+			local left, bottom, right, placedTop = S.windowShell.avoidMinimap(center - halfWidth, top - drawnHeight,
+				center + halfWidth, top, viewWidth, viewHeight)
+			if left and (not panel or placedTop <= panel[3] or bottom >= panel[1] or right <= panel[2]
+				or (panel[4] and left >= panel[4])) then
+				return left, bottom, right, placedTop
+			end
+		end
+		local left, bottom, right, placedTop
+		if panel then
+			left, bottom, right, placedTop = tryPlacement(panel[3] - gap)
+			if not left then left, bottom, right, placedTop = tryPlacement(panel[1] + gap + drawnHeight) end
+		end
+		if not left then left, bottom, right, placedTop = tryPlacement(defaultTop) end
 		if not left then return end
 		S.recordWindow(widget, left, bottom, right, placedTop)
 		return left, bottom, right, placedTop

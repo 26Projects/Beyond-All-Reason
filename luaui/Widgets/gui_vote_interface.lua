@@ -124,7 +124,6 @@ end
 
 local function StartVote(name) -- when called without params its just to refresh (when hovering over buttons)
 	if name then
-		CloseVote()
 		voteStartTime = os.clock()
 	end
 	if voteDlist then
@@ -714,7 +713,7 @@ function widget:AddConsoleLine(lines, priority)
 							break
 						end
 					end
-					weAreVoteOwner = (ownerPlayername == myPlayerName)
+					local isVoteOwner = ownerPlayername == myPlayerName
 
 					-- Host may truncate very long vote commands, omitting the closing quote / [!vote ...] suffix
 					local titleStart = sfind(line, ' "')
@@ -728,18 +727,19 @@ function widget:AddConsoleLine(lines, priority)
 					title = title .. "?"
 					title = title:sub(1, 1):upper() .. title:sub(2)
 
+					local canVote = false
 					if not isreplay then
-						eligibleToVote = alliedWithVoteOwner
-						if not eligibleToVote then
+						canVote = alliedWithVoteOwner
+						if not canVote then
 							for _, keyword in pairs(globalVoteWords) do
 								if sfind(slower(title), keyword, nil, true) then
-									eligibleToVote = true
+									canVote = true
 									break
 								end
 							end
 						end
 						if mySpec then
-							eligibleToVote = false
+							canVote = false
 						end
 					end
 
@@ -777,6 +777,8 @@ function widget:AddConsoleLine(lines, priority)
 					end
 
 					if not isResignVote or isResignVoteMyTeam then
+						CloseVote()
+						weAreVoteOwner, eligibleToVote = isVoteOwner, canVote
 						votesRequired = nil
 						votesEligible = nil
 						votesCountYes = 0
