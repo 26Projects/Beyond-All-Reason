@@ -16,14 +16,14 @@ function S.mapTidalOutput(api, isLavaMap)
 	if minimum and minimum - (tonumber(options.map_waterlevel) or 0) <= -20 then return tidal end
 end
 
-function S.recordWindow(component, left, bottom, right, top)
+function S.recordWindow(component, left, bottom, right, top, hitBottom)
 	local bounds = component.snapBounds
 	if not bounds then
 		bounds = {}
 		component.snapBounds = bounds
 	end
 	bounds.left, bounds.bottom, bounds.right, bounds.top = left, bottom, right, top
-	bounds.epoch = S.drawEpoch
+	bounds.epoch, bounds.hitBottom = S.drawEpoch, hitBottom
 end
 
 local function nearerSnap(position, target, current, limit)
@@ -42,7 +42,7 @@ local function snapAxis(start, size, last, otherStart, otherEnd, snapped, limit)
 	return snapped, limit
 end
 
-function S.snapWindow(component, left, top, width, height)
+function S.snapWindow(component, left, top, width, height, allowMinimapOverlap)
 	local bounds = component.snapBounds
 	if not bounds or bounds.epoch ~= S.drawEpoch then return left / width, top / height end
 	local w, h = bounds.right - bounds.left, bounds.top - bounds.bottom
@@ -66,8 +66,10 @@ function S.snapWindow(component, left, top, width, height)
 			end
 		end
 	end
-	local mapX, mapY = S.minimapOffset(sx, sy, sx + w, sy + h, width, height)
-	if mapX ~= 0 or mapY ~= 0 then return x / width, (y + h) / height end
+	if not allowMinimapOverlap then
+		local mapX, mapY = S.minimapOffset(sx, sy, sx + w, sy + h, width, height)
+		if mapX ~= 0 or mapY ~= 0 then return x / width, (y + h) / height end
+	end
 	return sx / width, (sy + h) / height
 end
 
@@ -224,8 +226,9 @@ function S.minimapOffset(left, bottom, right, top, viewWidth, viewHeight)
 	return dx, dy
 end
 
-function S.eventWindowOffset(left, bottom, right, top, width, height)
-	local dx, dy = S.minimapOffset(left, bottom, right, top, width, height)
+function S.eventWindowOffset(left, bottom, right, top, width, height, allowMinimapOverlap)
+	local dx, dy = 0, 0
+	if not allowMinimapOverlap then dx, dy = S.minimapOffset(left, bottom, right, top, width, height) end
 	if not dx then return end
 	local chat = S.visibleChild and S.visibleChild("chat")
 	local bounds = chat and chat.snapBounds
@@ -269,12 +272,20 @@ function S.minimapPopupOffset(left, bottom, right, top, width, height)
 	if right - left > width or top - bottom > height then return end
 	local dx = math.max(0, -left) + math.min(0, width - right)
 	local dy = math.max(0, -bottom) + math.min(0, height - top)
+	if allowMinimapOverlap then return dx, dy end
 	local mapDX, mapDY = S.minimapOffset(left + dx, bottom + dy, right + dx, top + dy, width, height)
 	if not mapDX then return end
 	return dx + mapDX, dy + mapDY
 end
 
 function S.overMinimap(x, y)
+	local minimap = WG and WG.minimap
+	if minimap and minimap.getScreenBounds and minimap.isPipMinimapActive and minimap.isPipMinimapActive()
+		and not (minimap.isMinimized and minimap.isMinimized()) then
+		local left, bottom, right, top = minimap.getScreenBounds()
+		return left and bottom and right and top and x >= left and x <= right and y >= bottom and y <= top
+	end
+	if Spring.IsAboveMiniMap then return Spring.IsAboveMiniMap(x, y) end
 	local map = S.minimap
 	return map.maximized or (map.x and x >= map.x and x <= map.x + map.width and y >= map.y and y <= map.y + map.height)
 end
@@ -357,6 +368,7 @@ function S.cachedPaint(cache, key, painter, ...)
 		end
 	end
 	if changed then
+		if S.profile and S.profilePanel then S.profilePanel.rebuilds = S.profilePanel.rebuilds + 1 end
 		if entry.list then gl.DeleteList(entry.list) end
 		for index = 1, count do entry[index] = select(index, ...) end
 		for index = count + 1, entry.count or count do entry[index] = nil end
@@ -450,8 +462,9 @@ end
 
 S.windowShell = {}
 
-function S.windowShell.avoidMinimap(left, bottom, right, top, viewportWidth, viewportHeight, offset, avoidanceBottom)
-	local dx, dy = (offset or S.minimapOffset)(left, avoidanceBottom or bottom, right, top, viewportWidth, viewportHeight)
+function S.windowShell.avoidMinimap(left, bottom, right, top, viewportWidth, viewportHeight, offset, avoidanceBottom, allowMinimapOverlap)
+	if allowMinimapOverlap and not offset then return left, bottom, right, top end
+	local dx, dy = (offset or S.minimapOffset)(left, avoidanceBottom or bottom, right, top, viewportWidth, viewportHeight, allowMinimapOverlap)
 	if not dx then return end
 	return left + dx, bottom + dy, right + dx, top + dy
 end
@@ -460,7 +473,7 @@ function S.windowShell.place(window, viewportWidth, viewportHeight, width, heigh
 	local left = math.max(0, math.min(viewportWidth - width, (anchorX or window.x) * viewportWidth))
 	local top = math.max(height, math.min(viewportHeight, (anchorY or window.y) * viewportHeight))
 	local placedLeft, bottom, right, placedTop = S.windowShell.avoidMinimap(left, top - visibleHeight,
-		left + width, top, viewportWidth, viewportHeight, offset, top - math.max(visibleHeight, avoidanceHeight))
+		left + width, top, viewportWidth, viewportHeight, offset, top - math.max(visibleHeight, avoidanceHeight), window.allowMinimapOverlap)
 	if not placedLeft then return false end
 	window.left, window.bottom, window.right, window.top = placedLeft, bottom, right, placedTop
 	window.header = window.top - 24 * window.toolbarScale
@@ -536,7 +549,8 @@ function S.windowShell.beginDrag(window, x, y)
 end
 
 function S.windowShell.moveDrag(window, widget, x, y, width, height)
-	return S.snapWindow(widget, x - window.dragX, y - window.dragY, width, height)
+	window.allowMinimapOverlap = true
+	return S.snapWindow(widget, x - window.dragX, y - window.dragY, width, height, true)
 end
 
 function S.windowShell.pressHeader(window, x, y, adjustEdge, buttonsOnly)
@@ -640,7 +654,8 @@ function S.attachWindowShell(widget, window, options)
 
 	function widget:DrawScreen()
 		if not layout() then return end
-		S.recordWindow(self, window.left, math.min(window.bottom, window.contentTop), window.right, window.top)
+		local hitBottom = math.min(window.bottom, window.contentTop)
+		S.recordWindow(self, window.left, hitBottom, window.right, window.top, hitBottom)
 		local scale = window.toolbarScale
 		local draw = WG.FlowUI.Draw
 		local font = options.getFont()

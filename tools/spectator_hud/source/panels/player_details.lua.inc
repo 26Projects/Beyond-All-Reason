@@ -122,7 +122,10 @@ local function rebuild()
 		add({ kind = "energyHeader" }, 20)
 		for _, category in ipairs(S.playerModel.energyCategories) do
 			local source = data.energy[category]
-			if source.count > 0 then add({ kind = "energy", name = category, count = source.count, output = source.output, share = source.share }, 17) end
+			if source.count > 0 then
+				add({ kind = "energy", name = category, count = tostring(source.count), output = number(source.output),
+					share = string.format("%.1f%%", source.share * 100) }, 17)
+			end
 		end
 		add({ kind = "text", text = "Army makeup" }, 22)
 		add({ kind = "armyGraphic" }, 54 + 2 * math.max(0, panel.fontSize - 11))
@@ -497,26 +500,24 @@ local function drawFocusFill(left, right, bottom, top, entry)
 	gl.Rect(left, bottom, left + (right - left) * entry.frames / panel.focusTotal, top)
 end
 
-function widget:DrawScreen()
-	if not layout() then return end
-	font = WG.fonts.getFont(panel.bold and "fonts/exo2/Exo2-Bold.ttf" or "fonts/Exo2-Regular.otf", 1, 0.2, 2)
-	local scale, draw = panel.scale, WG.FlowUI and WG.FlowUI.Draw
-	local toolbarScale = panel.toolbarScale
-	local bottom = panel.hidden and panel.controlsTop or panel.bottom
-	S.recordWindow(self, panel.left, bottom, panel.right, panel.top)
-	gl.Texture(false); gl.Color(1, 1, 1, 1)
-	shell.drawFrame(panel, draw, true)
-	if data and panel.nameMode == "Color" then
-		local r, g, b = Spring.GetTeamColor(data.team)
-		gl.Color(r, g, b, 1)
-		gl.Rect(panel.left + 8 * toolbarScale, panel.top - 18 * toolbarScale,
-			panel.left + 20 * toolbarScale, panel.top - 6 * toolbarScale)
+local function measuredWidth(value)
+	local cache = panel.textWidths
+	if not cache or panel.textWidthFont ~= font or panel.textWidthCount >= 256 then
+		cache = {}
+		panel.textWidths, panel.textWidthFont, panel.textWidthCount = cache, font, 0
 	end
-	shell.drawHeading(panel, header, font)
+	local width = cache[value]
+	if width == nil then
+		width = font:GetTextWidth(value)
+		cache[value] = width
+		panel.textWidthCount = panel.textWidthCount + 1
+	end
+	return width
+end
+
+local function drawSummary(bodyTop, r, g, b)
+	local scale = panel.scale
 	hitCount = 0
-	if panel.hidden then finishPlayerHits(); drawAdjust(); return end
-	local bodyTop = panel.controlsTop - 4 * scale
-	gl.Scissor(math.floor(panel.left), math.floor(panel.bodyBottom), math.floor(panel.widthPixels), math.max(0, math.floor(bodyTop - panel.bodyBottom)))
 	if panel.split then
 		local divider = panel.left + panel.summaryWidth
 		gl.Color(1, 1, 1, 0.18)
@@ -535,8 +536,8 @@ function widget:DrawScreen()
 				local start = left
 				for index, value in ipairs(row.values) do
 					local width = usable * (index == 3 and 0.40 or 0.30)
-					local labelWidth = font:GetTextWidth(value[1])
-					local combinedWidth = labelWidth + font:GetTextWidth(value[2])
+					local labelWidth = measuredWidth(value[1])
+					local combinedWidth = labelWidth + measuredWidth(value[2])
 					local size = math.min(panel.fontSize, (width - 4 * scale) / (math.max(1, combinedWidth) * scale))
 					local y = top - (15 + panel.fontSize - 11) * scale
 					text(value[1], start, y, size)
@@ -544,7 +545,7 @@ function widget:DrawScreen()
 					start = start + width
 				end
 			elseif row.kind == "text" or row.kind == "lab" then
-				local size = math.min(panel.fontSize, (columnWidth / scale - 30) / math.max(1, font:GetTextWidth(row.text)))
+				local size = math.min(panel.fontSize, (columnWidth / scale - 30) / math.max(1, measuredWidth(row.text)))
 				text(row.text, left, top - (15 + panel.fontSize - 11) * scale, size)
 				if row.factory then addPlayerHit(left, rowBottom, columnRight - 8 * scale, top, row.factory.unit) end
 			elseif row.kind == "energyHeader" or row.kind == "energy" then
@@ -552,19 +553,19 @@ function widget:DrawScreen()
 				local y = top - (13 + panel.fontSize - 11) * scale
 				local usable = columnWidth - 26 * scale
 				local source = header and "Energy source" or row.name
-				local count = header and "Count" or tostring(row.count)
-				local output = header and "E/s" or number(row.output)
-				local share = header and "% E" or string.format("%.1f%%", row.share * 100)
+				local count = header and "Count" or row.count
+				local output = header and "E/s" or row.output
+				local share = header and "% E" or row.share
 				local countRight, outputRight = left + usable * 0.58, left + usable * 0.80
-				local sourceSize = math.min(panel.fontSize - (header and 1 or 0), usable * 0.36 / (math.max(1, font:GetTextWidth(source)) * scale))
+				local sourceSize = math.min(panel.fontSize - (header and 1 or 0), usable * 0.36 / (math.max(1, measuredWidth(source)) * scale))
 				local valueSize = math.min(panel.fontSize - 1,
-					usable * 0.17 / (math.max(1, font:GetTextWidth(count), font:GetTextWidth(output), font:GetTextWidth(share)) * scale))
+					usable * 0.17 / (math.max(1, measuredWidth(count), measuredWidth(output), measuredWidth(share)) * scale))
 				text(source, left, y, sourceSize)
 				text(count, countRight, y, valueSize, "or", not header)
 				text(output, outputRight, y, valueSize, "or", not header)
 				text(share, left + usable, y, valueSize, "or", not header)
 			elseif row.kind == "armyGraphic" then
-				local color = { Spring.GetTeamColor(data.team) }; color[4] = 1
+				local color = { r, g, b, 1 }
 				local chartRight = columnRight - 18 * scale
 				local tooltip = S.drawArmyGraphic(data, left, top, chartRight, font, panel.fontSize, scale, color)
 				addPlayerHit(left, rowBottom, chartRight, top, nil, tooltip)
@@ -577,9 +578,9 @@ function widget:DrawScreen()
 					local cellLeft = left + (index - 1) * cellWidth
 					local nameX = cellLeft + 10 * scale
 					local durationRight = cellLeft + cellWidth - 4 * scale
-					local durationWidth = font:GetTextWidth(entry.duration) * size * scale
+					local durationWidth = measuredWidth(entry.duration) * size * scale
 					local nameSize = math.min(size, (durationRight - durationWidth - nameX - 5 * scale)
-						/ (math.max(1, font:GetTextWidth(entry.name)) * scale))
+						/ (math.max(1, measuredWidth(entry.name)) * scale))
 					local barRight = cellLeft + cellWidth - 2 * scale
 					drawFocusFill(cellLeft, barRight, y - 3 * scale, top - scale, entry)
 					gl.Color(entry.color[1], entry.color[2], entry.color[3], 1)
@@ -593,9 +594,9 @@ function widget:DrawScreen()
 				local barRight = columnRight - 18 * scale
 				local durationRight = barRight - 5 * scale
 				local nameX = left + 5 * scale
-				local durationWidth = font:GetTextWidth(row.duration) * size * scale
+				local durationWidth = measuredWidth(row.duration) * size * scale
 				local nameSize = math.min(size, (durationRight - durationWidth - nameX - 6 * scale) /
-					(math.max(1, font:GetTextWidth(row.name)) * scale))
+					(math.max(1, measuredWidth(row.name)) * scale))
 				drawFocusFill(left, barRight, y - 3 * scale, top - scale, row)
 				text(row.name, nameX, y, nameSize, "o", true)
 				text(row.duration, durationRight, y, size, "or", true)
@@ -604,6 +605,32 @@ function widget:DrawScreen()
 		end
 	end
 	finishPlayerHits()
+end
+
+function widget:DrawScreen()
+	if not layout() then return end
+	font = WG.fonts.getFont(panel.bold and "fonts/exo2/Exo2-Bold.ttf" or "fonts/Exo2-Regular.otf", 1, 0.2, 2)
+	local scale, draw = panel.scale, WG.FlowUI and WG.FlowUI.Draw
+	local toolbarScale = panel.toolbarScale
+	local bottom = panel.hidden and panel.controlsTop or panel.bottom
+	S.recordWindow(self, panel.left, bottom, panel.right, panel.top,
+		panel.adjusting and math.min(bottom, panel.controlsBottom) or bottom)
+	gl.Texture(false); gl.Color(1, 1, 1, 1)
+	shell.drawFrame(panel, draw, true)
+	if data and panel.nameMode == "Color" then
+		local r, g, b = Spring.GetTeamColor(data.team)
+		gl.Color(r, g, b, 1)
+		gl.Rect(panel.left + 8 * toolbarScale, panel.top - 18 * toolbarScale,
+			panel.left + 20 * toolbarScale, panel.top - 6 * toolbarScale)
+	end
+	shell.drawHeading(panel, header, font)
+	if panel.hidden then drawAdjust(); return end
+	local bodyTop = panel.controlsTop - 4 * scale
+	gl.Scissor(math.floor(panel.left), math.floor(panel.bodyBottom), math.floor(panel.widthPixels), math.max(0, math.floor(bodyTop - panel.bodyBottom)))
+	local r, g, b
+	if data then r, g, b = Spring.GetTeamColor(data.team) end
+	S.cachedPaint(self.paintCache, "summary", drawSummary, bodyTop, r, g, b,
+		rows, font, panel.fontSize, scale, panel.left, panel.right, panel.bodyBottom, panel.summaryWidth, panel.split, panel.offset)
 	iconGrid.draw(bodyTop, draw)
 	gl.Scissor(false)
 	S.drawContentScrollbar(panel.scrollTarget)

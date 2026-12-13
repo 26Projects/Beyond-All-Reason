@@ -12,6 +12,7 @@ local fade = { left = 66, width = 80, drop = 14 }
 local sides, hits, elapsed = {}, {}, 5
 local drawText = { entries = {}, count = 0, widths = {} }
 local colors, comparisonColors, comparisonNames, comparisonBars = {}, {}, {}, {}
+local metricHits, metricHitCount, colorRevision = {}, 0, 0
 
 function drawText:GetTextWidth(value)
 	local width = self.widths[value]
@@ -162,7 +163,6 @@ end
 
 local function drawTeamBars(teamBars, metrics, left, right, metricTop, label, font, labelWidth)
 	if not teamBars then return end
-	local mouseX, mouseY = Spring.GetMouseState()
 	local scale = window.scale
 	local x1, x2 = left + labelWidth, right
 	local y = metricTop
@@ -249,18 +249,12 @@ local function drawTeamBars(teamBars, metrics, left, right, metricTop, label, fo
 		gl.Color(1, 1, 1, 1)
 		S.drawMetricIcon(metric, left, cy - 4 * scale, left + 18 * scale, cy + 14 * scale)
 		if window.showLabels and metric.label then label(metric.label, left + 22 * scale, cy, 10) end
-		if WG.tooltip and mouseY >= window.bodyBottom and mouseY < window.controlsTop and mouseX >= left and mouseX <= x2
-			and mouseY >= cy - 5 * scale and mouseY < cy + math.max(14, window.fontSize) * scale then
-			local description = metric.description
-			if #teamBars > 2 then
-				for _, side in ipairs(teamBars) do
-					local value = side.values[metric.key]
-					description = description .. "\nTeam " .. (side.id + 1) .. ": "
-						.. (value and (metric.percent and string.format("%.0f%%", value) or compact(value)) or "?")
-				end
-			end
-			WG.tooltip.ShowTooltip("scouter_team_bar", description)
-		end
+		metricHitCount = metricHitCount + 1
+		local hit = metricHits[metricHitCount] or {}
+		metricHits[metricHitCount] = hit
+		hit.left, hit.right = left, x2
+		hit.bottom, hit.top = cy - 5 * scale, cy + math.max(14, window.fontSize) * scale
+		hit.metric, hit.bars = metric, teamBars
 
 	end
 end
@@ -444,7 +438,7 @@ function widget:GetTooltip(x, y)
 	if y >= window.header and x >= window.adjustLeft and x <= window.adjustRight then return "Open/close team-army UI adjustments" end
 	if y >= window.header then return "Drag to move team armies. Hide/Show keeps the header available." end
 	if S.cornerDirection(x, y, window.left, window.bottom, window.right, window.scale) then return "Drag to resize team armies" end
-	if y >= window.bodyBottom then
+	if not window.hidden and y >= window.bodyBottom then
 		for index = 1, #domainOrder do
 			local hit = hits[index]
 			if hit and hit.text and x >= hit[1] and x <= hit[3] and y >= hit[2] and y <= hit[4] then return hit.text end
@@ -453,36 +447,9 @@ function widget:GetTooltip(x, y)
 	return "Team army makeup: Land / Sea / Air"
 end
 
-function widget:DrawScreen()
-	if not layoutIfAvailable() then return end
-	S.recordWindow(self, window.left, window.bottom, window.right, window.top)
-	local scale, draw = window.scale, WG.FlowUI.Draw
-	local font = WG.fonts.getFont(window.bold and "fonts/exo2/Exo2-Bold.ttf" or "fonts/Exo2-Regular.otf", 1, 0.2, 2)
-	if drawText.font ~= font then
-		drawText.font, drawText.widths, drawText.widest = font, {}, nil
-	end
-	local toolbarLabel = drawText.toolbarLabel
-	gl.Texture(false); gl.Color(1, 1, 1, 1)
-	shell.drawFrame(window, draw, true)
-	shell.drawHeading(window, header, font)
-	if window.hidden then
-		for _, hit in ipairs(hits) do hit.text = nil end
-		drawAdjust(toolbarLabel, drawText)
-		return
-	end
-	local a, b = selectedPair()
-	local stacked = allTeams()
-	for _, side in ipairs(sides) do
-		local color = teamColor(side.teamID)
-		color[1], color[2], color[3] = Spring.GetTeamColor(side.teamID)
-	end
-	if metricBars then
-		for _, side in ipairs(metricBars) do
-			local color = teamColor(side.teamID)
-			color[1], color[2], color[3] = Spring.GetTeamColor(side.teamID)
-		end
-	end
-	gl.Scissor(math.floor(window.left), math.floor(window.bodyBottom), math.floor(window.w), math.max(0, math.floor(window.controlsTop - window.bodyBottom)))
+local function drawTeamContent(a, b, stacked, selectedBars, metricHeading)
+	local scale = window.scale
+	metricHitCount = 0
 	local labelWidth = 24 * scale
 	if window.showLabels then
 		if not drawText.widest then
@@ -495,22 +462,13 @@ function widget:DrawScreen()
 		end
 		labelWidth = (28 + drawText.widest * (window.fontSize - 1)) * scale
 	end
-	local bars = metricBars
-	if bars and not stacked then
-		local first, second
-		for _, side in ipairs(bars) do
-			if side.id == a.ally then first = side end
-			if side.id == b.ally then second = side end
-		end
-		comparisonBars[1], comparisonBars[2] = first, second
-		bars = first and second and comparisonBars
-	end
+	local bars = selectedBars
 	local left, right = window.left + 8 * scale, window.right - 8 * scale
 	local rowPitch = window.rowHeight * scale
 	local metricTop = window.controlsTop + window.offset * scale
 	if bars and #bars > 2 then
 		metricTop = metricTop - rowPitch
-		drawText.metricLabel(BAR.I18N("ui.scouter.team_metrics", { default = "Team comparison bars" }), left, metricTop, 11)
+		drawText.metricLabel(metricHeading, left, metricTop, 11)
 	end
 
 	local domainTop = metricTop
@@ -535,7 +493,6 @@ function widget:DrawScreen()
 
 	if not stacked then
 		comparisonColors[1], comparisonColors[2] = teamColor(a.teamID), teamColor(b.teamID)
-		comparisonNames[1], comparisonNames[2] = teamName(a), teamName(b)
 	end
 	for index, domain in ipairs(domainOrder) do
 		local y = domainTop - index * rowPitch
@@ -554,7 +511,81 @@ function widget:DrawScreen()
 		hits[index] = hit
 	end
 	drawText.flush()
+end
+
+local function showMetricTooltip()
+	if not WG.tooltip or metricHitCount == 0 then return end
+	local x, y = Spring.GetMouseState()
+	if y < window.bodyBottom or y >= window.controlsTop then return end
+	for index = 1, metricHitCount do
+		local hit = metricHits[index]
+		if x >= hit.left and x <= hit.right and y >= hit.bottom and y < hit.top then
+			local metric, bars = hit.metric, hit.bars
+			local description = metric.description
+			if #bars > 2 then
+				for _, side in ipairs(bars) do
+					local value = side.values[metric.key]
+					description = description .. "\nTeam " .. (side.id + 1) .. ": "
+						.. (value and (metric.percent and string.format("%.0f%%", value) or compact(value)) or "?")
+				end
+			end
+			WG.tooltip.ShowTooltip("scouter_team_bar", description)
+		end
+	end
+end
+
+local function refreshTeamColor(teamID)
+	local color = teamColor(teamID)
+	local r, g, b = Spring.GetTeamColor(teamID)
+	if color[1] ~= r or color[2] ~= g or color[3] ~= b then
+		color[1], color[2], color[3] = r, g, b
+		colorRevision = colorRevision + 1
+	end
+end
+
+function widget:DrawScreen()
+	if not layoutIfAvailable() then return end
+	local hitBottom = window.bottom
+	if window.adjusting then hitBottom = math.min(hitBottom, window.controlsBottom) end
+	if window.teamMenu then hitBottom = math.min(hitBottom, window.teamMenuTop - window.teamMenuRows * 18 * window.toolbarScale) end
+	S.recordWindow(self, window.left, window.bottom, window.right, window.top, hitBottom)
+	local scale, draw = window.scale, WG.FlowUI.Draw
+	local font = WG.fonts.getFont(window.bold and "fonts/exo2/Exo2-Bold.ttf" or "fonts/Exo2-Regular.otf", 1, 0.2, 2)
+	if drawText.font ~= font then
+		drawText.font, drawText.widths, drawText.widest = font, {}, nil
+	end
+	local toolbarLabel = drawText.toolbarLabel
+	gl.Texture(false); gl.Color(1, 1, 1, 1)
+	shell.drawFrame(window, draw, true)
+	shell.drawHeading(window, header, font)
+	if window.hidden then
+		drawAdjust(toolbarLabel, drawText)
+		return
+	end
+	local a, b = selectedPair()
+	local stacked = allTeams()
+	for _, side in ipairs(sides) do refreshTeamColor(side.teamID) end
+	if metricBars then
+		for _, side in ipairs(metricBars) do refreshTeamColor(side.teamID) end
+	end
+	local bars = metricBars
+	if bars and not stacked then
+		local first, second
+		for _, side in ipairs(bars) do
+			if side.id == a.ally then first = side end
+			if side.id == b.ally then second = side end
+		end
+		comparisonBars[1], comparisonBars[2] = first, second
+		bars = first and second and comparisonBars
+	end
+	if not stacked then comparisonNames[1], comparisonNames[2] = teamName(a), teamName(b) end
+	local metricHeading = bars and #bars > 2 and BAR.I18N("ui.scouter.team_metrics", { default = "Team comparison bars" })
+	gl.Scissor(math.floor(window.left), math.floor(window.bodyBottom), math.floor(window.w), math.max(0, math.floor(window.controlsTop - window.bodyBottom)))
+	S.cachedPaint(self.paintCache, "bars", drawTeamContent, a, b, stacked, bars, metricHeading,
+		sides, metricBars, colorRevision, comparisonNames[1], comparisonNames[2], window.left, window.right,
+		window.controlsTop, window.offset, window.scale, window.fontSize, window.vertical, window.showLabels, font)
 	gl.Scissor(false)
+	showMetricTooltip()
 	S.drawContentScrollbar(window)
 	gl.Color(0.75, 0.77, 0.8, 1)
 	S.drawCornerGrips(window.left, window.bottom, window.right, scale)

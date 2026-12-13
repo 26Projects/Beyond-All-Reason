@@ -6,16 +6,17 @@ describe("Scouter roster drawing", function()
 		local source = file:read("*a")
 		file:close()
 		local cache = assert(source:match("(function rowLayout%.rosterPaintValues.-)function rowLayout%.drawRosterOverlays"))
-		local player = { name = "Player", lastSeen = 1, army = 10, eco = 20, buildPower = 30, focus = "Quiet" }
+		local player = { name = "Player", army = 10, eco = 20, buildPower = 30, focus = "Observing" }
 		local lists, painted, builds = {}, nil, 0
 		local env = setmetatable({
+			S = {},
 			rowLayout = {
 				display = { nameMode = "Full", focus = true },
 				scroll = { offset = 0 },
 				showValues = true,
 				paintDirty = true,
 				drawRoster = function()
-					return { player.army, player.focus }
+					return { player.lastSeen and player.army or "?", player.focus }
 				end,
 			},
 			state = { teams = { player } },
@@ -50,12 +51,13 @@ describe("Scouter roster drawing", function()
 		local layout = env.rowLayout
 		layout.drawCachedRoster()
 		layout.drawCachedRoster()
+		player.army = 30
 		layout.paintDirty = true
 		layout.drawCachedRoster()
 		assert.equals(1, builds)
-		assert.same({ 10, "Quiet" }, painted)
+		assert.same({ "?", "Observing" }, painted)
 
-		player.army, player.focus = 52, "Arming"
+		player.lastSeen, player.army, player.focus = 1, 52, "Arming"
 		layout.paintDirty = true
 		layout.drawCachedRoster()
 		assert.equals(2, builds)

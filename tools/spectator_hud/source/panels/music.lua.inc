@@ -100,6 +100,7 @@ local loadingTracks = {}
 
 local currentTrack
 local currentTrackDisplayName = ""
+local trackText = {}
 local trackScrollStarted = 0
 local currentTrackSwitchKey
 local nextMusicSwitchCheckFrame = 0
@@ -760,12 +761,26 @@ local function drawContent()
 	end
 end
 
+local function paintTrackName(name, trackFont, x, y, size)
+	trackFont:Begin()
+	trackFont:SetTextColor(1, 1, 1, 1)
+	trackFont:SetOutlineColor(0.15, 0.15, 0.15, 0.8)
+	trackFont:Print(name, x, y, size, "no")
+	trackFont:End()
+	trackFont:SetTextColor(1, 1, 1, 1)
+end
+
 local function drawScrollingTrackName()
 	if mouseover or draggingSlider or not playing or volume <= 0 or playedTime >= totalTime then return end
 	local textsize = 11 * widgetScale * math.clamp(1 + ((1 - (vsy / 1200)) * 0.4), 1, 1.15)
 	local x = buttons.playpause[3] + mathCeil(mathFloor(2.5 * widgetScale) * 1.1)
 	local edge = right - 14 * widgetScale
-	local overflow = mathMax(0, font:GetTextWidth(currentTrackDisplayName) * textsize - (edge - x))
+	if trackText.font ~= font or trackText.name ~= currentTrackDisplayName then
+		trackText.font, trackText.name = font, currentTrackDisplayName
+		trackText.width = font:GetTextWidth(currentTrackDisplayName)
+		trackText.label = "\255\225\225\225" .. currentTrackDisplayName
+	end
+	local overflow = mathMax(0, trackText.width * textsize - (edge - x))
 	local offset = 0
 	if overflow > 0 then
 		local duration = overflow / (25 * widgetScale)
@@ -776,14 +791,14 @@ local function drawScrollingTrackName()
 	end
 	glColor(1, 1, 1, 1)
 	gl.Scissor(mathFloor(x), mathFloor(bottom), mathMax(0, mathFloor(edge - x)), mathFloor(top - bottom))
-	font:Begin()
-	font:SetTextColor(1, 1, 1, 1)
-	font:SetOutlineColor(0.15, 0.15, 0.15, 0.8)
-	font:Print("\255\225\225\225" .. currentTrackDisplayName, x - offset,
-		(top + bottom) / 2 - textsize * 0.35, textsize, "no")
-	font:End()
+	local y = (top + bottom) / 2 - textsize * 0.35
+	if offset == 0 or offset == overflow then
+		S.cachedPaint(S.paintOwner and S.paintOwner.paintCache, offset == 0 and "trackStart" or "trackEnd",
+			paintTrackName, trackText.label, font, x - offset, y, textsize)
+	else
+		paintTrackName(trackText.label, font, x - offset, y, textsize)
+	end
 	gl.Scissor(false)
-	font:SetTextColor(1, 1, 1, 1)
 end
 
 local function layoutMusicControls()
@@ -1310,7 +1325,9 @@ local function drawMusicToolbar()
 		gl.Rect(left + 2 * widgetScale, bottom + 2 * widgetScale,
 			left + (right - left - 4 * widgetScale) * progress + 2 * widgetScale, bottom + 4 * widgetScale)
 	end
-	drawContent()
+	local playingTrack = playing and volume > 0 and playedTime < totalTime
+	S.cachedPaint(S.paintOwner and S.paintOwner.paintCache, "musicControls", drawContent,
+		buttons.playpause, buttons.musicvolume[5], buttons.volume[5], playing, playingTrack, mouseover, draggingSlider, UiSlider, UiSliderKnob)
 	drawScrollingTrackName()
 	glColor(1, 1, 1, 1)
 end

@@ -158,7 +158,7 @@ local function StartVote(name) -- when called without params its just to refresh
 		xpos = math.max(width / 2, math.min(vsx - width / 2, positionX and positionX * vsx + width / 2 or xpos))
 		ypos = math.max(height / 2, math.min(vsy - height / 2, positionY and positionY * vsy - height / 2 or ypos))
 		local left, bottom, right, top = xpos - width / 2, ypos - height / 2, xpos + width / 2, ypos + height / 2
-		local placedLeft, placedBottom, placedRight, placedTop = shell.avoidMinimap(left, bottom, right, top, vsx, vsy)
+		local placedLeft, placedBottom, placedRight, placedTop = shell.avoidMinimap(left, bottom, right, top, vsx, vsy, nil, nil, voteWindow.allowMinimapOverlap)
 		minimapBlocked, minimapRevision = not placedLeft, S.minimap.revision
 		if placedLeft then xpos, ypos = placedLeft + width / 2, placedTop - height / 2 end
 		hovered = nil

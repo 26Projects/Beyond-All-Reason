@@ -113,6 +113,7 @@ function rowLayout.drawCachedRoster()
 			end
 		end
 		if changed then
+			if S.profilePanel then S.profilePanel.rebuilds = S.profilePanel.rebuilds + 1 end
 			if rowLayout.paintList then gl.DeleteList(rowLayout.paintList) end
 			local list = gl.CreateList and gl.CreateList(rowLayout.drawRoster)
 			rowLayout.paintList = list and list ~= 0 and list or nil
@@ -166,7 +167,8 @@ function widget:DrawScreen()
 	layout()
 	if S.coreMinimapBlocked then return end
 	if visible then
-		S.recordWindow(self, left, bottom, right, top)
+		S.recordWindow(self, left, bottom, right, top, adjusting and
+			math.min(bottom, rowLayout.toolbarBottom - rowLayout.adjustHeight * rowLayout.toolbarScale) or bottom)
 		local toolbarScale = rowLayout.toolbarScale
 		rosterWindow.hidden, rosterWindow.opacity = rowLayout.hidden, 1 - transparency
 		shell.drawBackground(rosterWindow, true)

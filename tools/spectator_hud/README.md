@@ -72,14 +72,22 @@ source and the rebuilt download together so the raw GitHub link stays current.
 
 #### 1. Measure each window — Codex
 
-- [ ] Add a profiling switch that defaults to off.
-- [ ] Show draw time and mouse hit-test time by window in one summary.
-- [ ] Check that a single capture covers every visible window. Use separate
-  samples only when the report leaves the cost unclear.
+- [x] Add a profiling switch that defaults to off. In a Scouter session run
+  `/scouterprofile` for a ten-second sample. The report goes to the console
+  and `infolog.txt`.
+- [x] Fix bottom-docked Team Armies placing Catching Up offscreen. A simulated
+  catch-up verified the fallback position and that the overlay clears once caught up.
+- [x] Report panel draw and hit-test time, cache rebuild counts, game-frame range,
+  and average FPS in one summary.
+- [x] Capture all active standalone draw paths together in a live match.
+- [ ] Capture with the pointer away from the Scouter switch to exercise panel hit tests.
 
-- [ ] Take matched pregame and early-match captures with the same windows
-  open. Count cache rebuilds per panel alongside draw time and allocations
-  to distinguish expensive rebuilds from expensive cached draws.
+- [x] Capture pregame and early-match draw time and cache rebuilds in the
+  same spectator match at 3440 × 1440. Over two eight-second samples,
+  draw time was 1.555 ms/frame pregame and 1.722 ms/frame at frames 150–389.
+  Fixed pointer probes averaged 16.0 and 33.9 µs/call respectively.
+  BAR made no natural `IsAbove` calls with the pointer idle.
+- [ ] Measure allocation rates separately with BAR's widget profiler.
 
 #### 2. Check the windows in a short replay — Codex
 
@@ -91,7 +99,8 @@ source and the rebuilt download together so the raw GitHub link stays current.
 - [ ] **Scouter Events** — Check that a new event appears and history scrolls.
 - [ ] **Music** — Check that playback information updates.
 - [ ] **Replay Controls** — Change speed, pause, and resume.
-- [ ] **Team Resign / Votes and Catch-up** — Check when those windows are visible.
+- [x] Verify BAR restores Vote interface and Rejoin progress when Scouter is toggled off.
+- [ ] **Team Resign / Votes and Catch-up** — Check active overlays in-game.
 - [ ] **Catching Up disappears** — Investigate why the progress window can
   disappear while the game is still catching up. Check whether it stays
   visible until catch-up finishes and whether it returns when Scouter is toggled.
@@ -100,24 +109,35 @@ source and the rebuilt download together so the raw GitHub link stays current.
 
 #### 3. Improve the slowest window — Codex
 
-- [ ] Use the profiler report to pick one window.
+- [x] Profile a live match and prioritize Team Armies and Player Details.
+  Both were above 70 ms of draw callback time per second in the first capture.
 - [ ] **Roster**, if it leads — Reuse rows when their displayed values stay the same.
-- [ ] **Team Armies**, if it leads — Reuse label measurements and draw text together.
-- [ ] **Player Details**, if it leads — Reuse the visible unit icons and count badges.
-- [ ] **Pregame placeholders** — Check whether repeated samples rebuild
-  graphics while the roster still shows `?` or `Observing`. Keep cached
-  output until a displayed value changes and verify the first live sample appears.
-- [ ] **Player Details text** — The unit icons and badges are cached, but
-  visible summary and Focus rows still measure strings during drawing.
-  Reuse their fitted sizes until the text, font, or column width changes.
-- [ ] **Chat and Events** — Measure wrapping and drawing separately. Cache
-  line layout by content revision and width if wrapping is repeated, and
-  verify timestamps, emoji, and scroll position after a resize.
+- [x] **Team Armies** — Cache bar graphics and keep hover tooltips live.
+  Observed 75.15 ms/s before and 32.27 ms/s after in separate live samples.
+- [x] **Player Details** — Reuse the visible unit icons and count badges.
+- [x] **Pregame placeholders** — The roster cache test verifies that values
+  changing behind `?` and `Observing` do not rebuild the displayed rows, and
+  that the first visible live values do rebuild them.
+- [x] Record main roster cache rebuild counts in the matched capture.
+  The profiler counted 15 in both phases across the roster and its toolbar.
+- [ ] If pregame still feels slow, isolate roster row rebuilds from toolbar rebuilds
+  in a warmed-up pregame sample.
+- [x] **Player Details text** — Cache text widths and replay summary graphics
+  between data or layout changes. Observed 70.84 ms/s before and 18.30 ms/s
+  after in separate live samples.
+- [x] **Music** — Cache control graphics and the track title at its scroll pauses.
+  Observed 35.37 ms/s before and 24.00 ms/s after in separate live samples.
+- [x] **Chat and Events** — Both already cache wrapped rows. Reuse Chat wraps
+  on position-only and height-only moves and cache the Events timestamp width.
+- [ ] Verify timestamps, emoji, and scroll position during a live resize.
 - [ ] **Roster overlays** — Measure the live overlays separately from the
   cached rows. Check whether static portions can be replayed while hover
   and camera indicators still respond immediately.
 - [ ] Repeat the changed window's short check. Compare draw time and allocations
   before and after with the full graphics enabled.
+
+Live samples were taken at different points in the same match. They identify
+where callback time moved. Overall FPS needs a matched replay comparison.
 
 #### 4. Repeat the late-game comparison — When you have time
 
@@ -131,13 +151,14 @@ source and the rebuilt download together so the raw GitHub link stays current.
 
 #### 5. Follow up where it still feels slow — Codex
 
-- [ ] **Mouse hit testing** — Use cached window bounds to reject pointer misses
-  before running panel-specific checks. Refresh the bounds when layout changes
-  and verify click priority, scrolling, and dragging.
-- [ ] **Initial minimap placement** — Read the minimap bounds before Scouter
-  first draws in each match, including with PiP enabled. Remove recurring
-  geometry reads for window avoidance and allow users to move panels under
-  the minimap afterward. Verify minimap input still works.
+- [x] **Mouse hit testing** — Reject pointer misses outside the last drawn roster,
+  Chat, Player Details, Team Armies, Music, Events, and Replay Controls bounds. Keep a live hit test for controls and other panels.
+- [x] Compare fixed pointer checks in pregame and early match.
+- [ ] Measure natural `IsAbove` calls while moving the pointer across windows.
+- [x] **Initial minimap placement** — Snapshot the bounds before the first active
+  draw and on viewport changes. Move windows under it after dragging while the
+  minimap keeps input priority.
+- [ ] Confirm initial placement, drag overlap, and click priority with live PiP.
 - [ ] **Match data sampling** — Check the cost and frequency of roster unit
   scans and toolbar team counts. If they show up in the profile, reuse
   equivalent counts or spread independent refreshes across frames while

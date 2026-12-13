@@ -33,14 +33,14 @@ function S.mapTidalOutput(api, isLavaMap)
 	if minimum and minimum - (tonumber(options.map_waterlevel) or 0) <= -20 then return tidal end
 end
 
-function S.recordWindow(component, left, bottom, right, top)
+function S.recordWindow(component, left, bottom, right, top, hitBottom)
 	local bounds = component.snapBounds
 	if not bounds then
 		bounds = {}
 		component.snapBounds = bounds
 	end
 	bounds.left, bounds.bottom, bounds.right, bounds.top = left, bottom, right, top
-	bounds.epoch = S.drawEpoch
+	bounds.epoch, bounds.hitBottom = S.drawEpoch, hitBottom
 end
 
 local function nearerSnap(position, target, current, limit)
@@ -59,7 +59,7 @@ local function snapAxis(start, size, last, otherStart, otherEnd, snapped, limit)
 	return snapped, limit
 end
 
-function S.snapWindow(component, left, top, width, height)
+function S.snapWindow(component, left, top, width, height, allowMinimapOverlap)
 	local bounds = component.snapBounds
 	if not bounds or bounds.epoch ~= S.drawEpoch then return left / width, top / height end
 	local w, h = bounds.right - bounds.left, bounds.top - bounds.bottom
@@ -83,8 +83,10 @@ function S.snapWindow(component, left, top, width, height)
 			end
 		end
 	end
-	local mapX, mapY = S.minimapOffset(sx, sy, sx + w, sy + h, width, height)
-	if mapX ~= 0 or mapY ~= 0 then return x / width, (y + h) / height end
+	if not allowMinimapOverlap then
+		local mapX, mapY = S.minimapOffset(sx, sy, sx + w, sy + h, width, height)
+		if mapX ~= 0 or mapY ~= 0 then return x / width, (y + h) / height end
+	end
 	return sx / width, (sy + h) / height
 end
 
@@ -241,8 +243,9 @@ function S.minimapOffset(left, bottom, right, top, viewWidth, viewHeight)
 	return dx, dy
 end
 
-function S.eventWindowOffset(left, bottom, right, top, width, height)
-	local dx, dy = S.minimapOffset(left, bottom, right, top, width, height)
+function S.eventWindowOffset(left, bottom, right, top, width, height, allowMinimapOverlap)
+	local dx, dy = 0, 0
+	if not allowMinimapOverlap then dx, dy = S.minimapOffset(left, bottom, right, top, width, height) end
 	if not dx then return end
 	local chat = S.visibleChild and S.visibleChild("chat")
 	local bounds = chat and chat.snapBounds
@@ -286,12 +289,20 @@ function S.minimapPopupOffset(left, bottom, right, top, width, height)
 	if right - left > width or top - bottom > height then return end
 	local dx = math.max(0, -left) + math.min(0, width - right)
 	local dy = math.max(0, -bottom) + math.min(0, height - top)
+	if allowMinimapOverlap then return dx, dy end
 	local mapDX, mapDY = S.minimapOffset(left + dx, bottom + dy, right + dx, top + dy, width, height)
 	if not mapDX then return end
 	return dx + mapDX, dy + mapDY
 end
 
 function S.overMinimap(x, y)
+	local minimap = WG and WG.minimap
+	if minimap and minimap.getScreenBounds and minimap.isPipMinimapActive and minimap.isPipMinimapActive()
+		and not (minimap.isMinimized and minimap.isMinimized()) then
+		local left, bottom, right, top = minimap.getScreenBounds()
+		return left and bottom and right and top and x >= left and x <= right and y >= bottom and y <= top
+	end
+	if Spring.IsAboveMiniMap then return Spring.IsAboveMiniMap(x, y) end
 	local map = S.minimap
 	return map.maximized or (map.x and x >= map.x and x <= map.x + map.width and y >= map.y and y <= map.y + map.height)
 end
@@ -374,6 +385,7 @@ function S.cachedPaint(cache, key, painter, ...)
 		end
 	end
 	if changed then
+		if S.profile and S.profilePanel then S.profilePanel.rebuilds = S.profilePanel.rebuilds + 1 end
 		if entry.list then gl.DeleteList(entry.list) end
 		for index = 1, count do entry[index] = select(index, ...) end
 		for index = count + 1, entry.count or count do entry[index] = nil end
@@ -467,8 +479,9 @@ end
 
 S.windowShell = {}
 
-function S.windowShell.avoidMinimap(left, bottom, right, top, viewportWidth, viewportHeight, offset, avoidanceBottom)
-	local dx, dy = (offset or S.minimapOffset)(left, avoidanceBottom or bottom, right, top, viewportWidth, viewportHeight)
+function S.windowShell.avoidMinimap(left, bottom, right, top, viewportWidth, viewportHeight, offset, avoidanceBottom, allowMinimapOverlap)
+	if allowMinimapOverlap and not offset then return left, bottom, right, top end
+	local dx, dy = (offset or S.minimapOffset)(left, avoidanceBottom or bottom, right, top, viewportWidth, viewportHeight, allowMinimapOverlap)
 	if not dx then return end
 	return left + dx, bottom + dy, right + dx, top + dy
 end
@@ -477,7 +490,7 @@ function S.windowShell.place(window, viewportWidth, viewportHeight, width, heigh
 	local left = math.max(0, math.min(viewportWidth - width, (anchorX or window.x) * viewportWidth))
 	local top = math.max(height, math.min(viewportHeight, (anchorY or window.y) * viewportHeight))
 	local placedLeft, bottom, right, placedTop = S.windowShell.avoidMinimap(left, top - visibleHeight,
-		left + width, top, viewportWidth, viewportHeight, offset, top - math.max(visibleHeight, avoidanceHeight))
+		left + width, top, viewportWidth, viewportHeight, offset, top - math.max(visibleHeight, avoidanceHeight), window.allowMinimapOverlap)
 	if not placedLeft then return false end
 	window.left, window.bottom, window.right, window.top = placedLeft, bottom, right, placedTop
 	window.header = window.top - 24 * window.toolbarScale
@@ -553,7 +566,8 @@ function S.windowShell.beginDrag(window, x, y)
 end
 
 function S.windowShell.moveDrag(window, widget, x, y, width, height)
-	return S.snapWindow(widget, x - window.dragX, y - window.dragY, width, height)
+	window.allowMinimapOverlap = true
+	return S.snapWindow(widget, x - window.dragX, y - window.dragY, width, height, true)
 end
 
 function S.windowShell.pressHeader(window, x, y, adjustEdge, buttonsOnly)
@@ -657,7 +671,8 @@ function S.attachWindowShell(widget, window, options)
 
 	function widget:DrawScreen()
 		if not layout() then return end
-		S.recordWindow(self, window.left, math.min(window.bottom, window.contentTop), window.right, window.top)
+		local hitBottom = math.min(window.bottom, window.contentTop)
+		S.recordWindow(self, window.left, hitBottom, window.right, window.top, hitBottom)
 		local scale = window.toolbarScale
 		local draw = WG.FlowUI.Draw
 		local font = options.getFont()
@@ -1725,7 +1740,7 @@ local function layoutGeometry(width, height, uiScale, viewLeft, viewBottom, scre
 	local adjustBottom = adjusting and top - (22 + controlsHeight) * scale - rowLayout.adjustHeight * toolbarFactor * scale or bottom
 	local lowerEdge = math.min(adjustBottom, bottom)
 	local placedLeft, placedBottom, placedRight, placedTop = shell.avoidMinimap(left, bottom, right, top,
-		screenWidth or width, screenHeight or height, nil, lowerEdge)
+		screenWidth or width, screenHeight or height, nil, lowerEdge, rosterWindow.allowMinimapOverlap)
 	if not placedLeft then return false, right - left, top - lowerEdge end
 	left, bottom, right, top = placedLeft, placedBottom, placedRight, placedTop
 	if rowLayout.scroll.maximum > 0 then
@@ -2181,6 +2196,7 @@ function rowLayout.drawCachedRoster()
 			end
 		end
 		if changed then
+			if S.profilePanel then S.profilePanel.rebuilds = S.profilePanel.rebuilds + 1 end
 			if rowLayout.paintList then gl.DeleteList(rowLayout.paintList) end
 			local list = gl.CreateList and gl.CreateList(rowLayout.drawRoster)
 			rowLayout.paintList = list and list ~= 0 and list or nil
@@ -2234,7 +2250,8 @@ function widget:DrawScreen()
 	layout()
 	if S.coreMinimapBlocked then return end
 	if visible then
-		S.recordWindow(self, left, bottom, right, top)
+		S.recordWindow(self, left, bottom, right, top, adjusting and
+			math.min(bottom, rowLayout.toolbarBottom - rowLayout.adjustHeight * rowLayout.toolbarScale) or bottom)
 		local toolbarScale = rowLayout.toolbarScale
 		rosterWindow.hidden, rosterWindow.opacity = rowLayout.hidden, 1 - transparency
 		shell.drawBackground(rosterWindow, true)
@@ -3066,7 +3083,9 @@ function widget:ViewResize()
 	font2 = WG.fonts.getFont(2)
 
 	local panel = WG.scouterTeamArmy and WG.scouterTeamArmy.GetPosition()
-	local catchupTop = panel and panel[3] - 30 or vsy - 8 * ui_scale
+	local defaultTop = vsy - 8 * ui_scale
+	local catchupTop = panel and panel[3] - 30 or defaultTop
+	if catchupTop < height or catchupTop > vsy then catchupTop = defaultTop end
 	rejoinArea = {
 		mathFloor(0.5 * vsx) - mathFloor(width * 0.5),
 		(catchupTop - mathFloor(height * 0.5)) - mathFloor(height * 0.5),
@@ -3223,6 +3242,7 @@ local loadingTracks = {}
 
 local currentTrack
 local currentTrackDisplayName = ""
+local trackText = {}
 local trackScrollStarted = 0
 local currentTrackSwitchKey
 local nextMusicSwitchCheckFrame = 0
@@ -3883,12 +3903,26 @@ local function drawContent()
 	end
 end
 
+local function paintTrackName(name, trackFont, x, y, size)
+	trackFont:Begin()
+	trackFont:SetTextColor(1, 1, 1, 1)
+	trackFont:SetOutlineColor(0.15, 0.15, 0.15, 0.8)
+	trackFont:Print(name, x, y, size, "no")
+	trackFont:End()
+	trackFont:SetTextColor(1, 1, 1, 1)
+end
+
 local function drawScrollingTrackName()
 	if mouseover or draggingSlider or not playing or volume <= 0 or playedTime >= totalTime then return end
 	local textsize = 11 * widgetScale * math.clamp(1 + ((1 - (vsy / 1200)) * 0.4), 1, 1.15)
 	local x = buttons.playpause[3] + mathCeil(mathFloor(2.5 * widgetScale) * 1.1)
 	local edge = right - 14 * widgetScale
-	local overflow = mathMax(0, font:GetTextWidth(currentTrackDisplayName) * textsize - (edge - x))
+	if trackText.font ~= font or trackText.name ~= currentTrackDisplayName then
+		trackText.font, trackText.name = font, currentTrackDisplayName
+		trackText.width = font:GetTextWidth(currentTrackDisplayName)
+		trackText.label = "\255\225\225\225" .. currentTrackDisplayName
+	end
+	local overflow = mathMax(0, trackText.width * textsize - (edge - x))
 	local offset = 0
 	if overflow > 0 then
 		local duration = overflow / (25 * widgetScale)
@@ -3899,14 +3933,14 @@ local function drawScrollingTrackName()
 	end
 	glColor(1, 1, 1, 1)
 	gl.Scissor(mathFloor(x), mathFloor(bottom), mathMax(0, mathFloor(edge - x)), mathFloor(top - bottom))
-	font:Begin()
-	font:SetTextColor(1, 1, 1, 1)
-	font:SetOutlineColor(0.15, 0.15, 0.15, 0.8)
-	font:Print("\255\225\225\225" .. currentTrackDisplayName, x - offset,
-		(top + bottom) / 2 - textsize * 0.35, textsize, "no")
-	font:End()
+	local y = (top + bottom) / 2 - textsize * 0.35
+	if offset == 0 or offset == overflow then
+		S.cachedPaint(S.paintOwner and S.paintOwner.paintCache, offset == 0 and "trackStart" or "trackEnd",
+			paintTrackName, trackText.label, font, x - offset, y, textsize)
+	else
+		paintTrackName(trackText.label, font, x - offset, y, textsize)
+	end
 	gl.Scissor(false)
-	font:SetTextColor(1, 1, 1, 1)
 end
 
 local function layoutMusicControls()
@@ -4433,7 +4467,9 @@ local function drawMusicToolbar()
 		gl.Rect(left + 2 * widgetScale, bottom + 2 * widgetScale,
 			left + (right - left - 4 * widgetScale) * progress + 2 * widgetScale, bottom + 4 * widgetScale)
 	end
-	drawContent()
+	local playingTrack = playing and volume > 0 and playedTime < totalTime
+	S.cachedPaint(S.paintOwner and S.paintOwner.paintCache, "musicControls", drawContent,
+		buttons.playpause, buttons.musicvolume[5], buttons.volume[5], playing, playingTrack, mouseover, draggingSlider, UiSlider, UiSliderKnob)
 	drawScrollingTrackName()
 	glColor(1, 1, 1, 1)
 end
@@ -4873,7 +4909,7 @@ function widget:DrawScreen()
 	if not updatePosition() then return end
 	if not showGUI then return end
 	drawMusicToolbar()
-	S.recordWindow(self, left, bottom, right, top)
+	S.recordWindow(self, left, bottom, right, top, bottom)
 	S.drawCornerGrips(left, bottom, right, widgetScale)
 	gl.Texture(false); gl.Color(0.65, 0.67, 0.7, 0.8)
 	for i = 1, 3 do
@@ -14919,7 +14955,8 @@ function state.scouterLayout(hitTestOnly)
 	if not chatShell.place(window, width, height, window.widthPixels, window.heightPixels, visibleHeight, avoidanceHeight) then return false end
 	window.bottom = window.top - window.heightPixels
 	if window.lastLeft ~= window.left or window.lastTop ~= window.top or window.lastWidth ~= window.widthPixels or window.lastHeight ~= window.heightPixels then
-		__spectator_chat_updateTextInputDlist, state.uiDirty = true, true
+		__spectator_chat_updateTextInputDlist = true
+		if window.lastWidth ~= window.widthPixels then state.uiDirty = true end
 		window.lastLeft, window.lastTop, window.lastWidth, window.lastHeight = window.left, window.top, window.widthPixels, window.heightPixels
 	end
 	window.controlsTop, window.controlsBottom = window.header, window.header - 76 * window.toolbarScale
@@ -15086,7 +15123,7 @@ function widget:DrawScreen()
 	if Spring.IsGUIHidden() or __spectator_chat_chobbyInterface then return end
 	if not state.scouterLayout() then return end
 	local window = state.scouterWindow
-	S.recordWindow(self, window.left, window.visibleBottom, window.right, window.top)
+	S.recordWindow(self, window.left, window.visibleBottom, window.right, window.top, window.visibleBottom)
 	local toolbarScale = window.toolbarScale
 	local draw = WG.FlowUI and WG.FlowUI.Draw
 	gl.Texture(false)
@@ -15655,6 +15692,7 @@ local fade = { left = 66, width = 80, drop = 14 }
 local sides, hits, elapsed = {}, {}, 5
 local drawText = { entries = {}, count = 0, widths = {} }
 local colors, comparisonColors, comparisonNames, comparisonBars = {}, {}, {}, {}
+local metricHits, metricHitCount, colorRevision = {}, 0, 0
 
 function drawText:GetTextWidth(value)
 	local width = self.widths[value]
@@ -15805,7 +15843,6 @@ end
 
 local function drawTeamBars(teamBars, metrics, left, right, metricTop, label, font, labelWidth)
 	if not teamBars then return end
-	local mouseX, mouseY = Spring.GetMouseState()
 	local scale = window.scale
 	local x1, x2 = left + labelWidth, right
 	local y = metricTop
@@ -15892,18 +15929,12 @@ local function drawTeamBars(teamBars, metrics, left, right, metricTop, label, fo
 		gl.Color(1, 1, 1, 1)
 		S.drawMetricIcon(metric, left, cy - 4 * scale, left + 18 * scale, cy + 14 * scale)
 		if window.showLabels and metric.label then label(metric.label, left + 22 * scale, cy, 10) end
-		if WG.tooltip and mouseY >= window.bodyBottom and mouseY < window.controlsTop and mouseX >= left and mouseX <= x2
-			and mouseY >= cy - 5 * scale and mouseY < cy + math.max(14, window.fontSize) * scale then
-			local description = metric.description
-			if #teamBars > 2 then
-				for _, side in ipairs(teamBars) do
-					local value = side.values[metric.key]
-					description = description .. "\nTeam " .. (side.id + 1) .. ": "
-						.. (value and (metric.percent and string.format("%.0f%%", value) or compact(value)) or "?")
-				end
-			end
-			WG.tooltip.ShowTooltip("scouter_team_bar", description)
-		end
+		metricHitCount = metricHitCount + 1
+		local hit = metricHits[metricHitCount] or {}
+		metricHits[metricHitCount] = hit
+		hit.left, hit.right = left, x2
+		hit.bottom, hit.top = cy - 5 * scale, cy + math.max(14, window.fontSize) * scale
+		hit.metric, hit.bars = metric, teamBars
 
 	end
 end
@@ -16087,7 +16118,7 @@ function widget:GetTooltip(x, y)
 	if y >= window.header and x >= window.adjustLeft and x <= window.adjustRight then return "Open/close team-army UI adjustments" end
 	if y >= window.header then return "Drag to move team armies. Hide/Show keeps the header available." end
 	if S.cornerDirection(x, y, window.left, window.bottom, window.right, window.scale) then return "Drag to resize team armies" end
-	if y >= window.bodyBottom then
+	if not window.hidden and y >= window.bodyBottom then
 		for index = 1, #domainOrder do
 			local hit = hits[index]
 			if hit and hit.text and x >= hit[1] and x <= hit[3] and y >= hit[2] and y <= hit[4] then return hit.text end
@@ -16096,36 +16127,9 @@ function widget:GetTooltip(x, y)
 	return "Team army makeup: Land / Sea / Air"
 end
 
-function widget:DrawScreen()
-	if not layoutIfAvailable() then return end
-	S.recordWindow(self, window.left, window.bottom, window.right, window.top)
-	local scale, draw = window.scale, WG.FlowUI.Draw
-	local font = WG.fonts.getFont(window.bold and "fonts/exo2/Exo2-Bold.ttf" or "fonts/Exo2-Regular.otf", 1, 0.2, 2)
-	if drawText.font ~= font then
-		drawText.font, drawText.widths, drawText.widest = font, {}, nil
-	end
-	local toolbarLabel = drawText.toolbarLabel
-	gl.Texture(false); gl.Color(1, 1, 1, 1)
-	shell.drawFrame(window, draw, true)
-	shell.drawHeading(window, header, font)
-	if window.hidden then
-		for _, hit in ipairs(hits) do hit.text = nil end
-		drawAdjust(toolbarLabel, drawText)
-		return
-	end
-	local a, b = selectedPair()
-	local stacked = allTeams()
-	for _, side in ipairs(sides) do
-		local color = teamColor(side.teamID)
-		color[1], color[2], color[3] = Spring.GetTeamColor(side.teamID)
-	end
-	if metricBars then
-		for _, side in ipairs(metricBars) do
-			local color = teamColor(side.teamID)
-			color[1], color[2], color[3] = Spring.GetTeamColor(side.teamID)
-		end
-	end
-	gl.Scissor(math.floor(window.left), math.floor(window.bodyBottom), math.floor(window.w), math.max(0, math.floor(window.controlsTop - window.bodyBottom)))
+local function drawTeamContent(a, b, stacked, selectedBars, metricHeading)
+	local scale = window.scale
+	metricHitCount = 0
 	local labelWidth = 24 * scale
 	if window.showLabels then
 		if not drawText.widest then
@@ -16138,22 +16142,13 @@ function widget:DrawScreen()
 		end
 		labelWidth = (28 + drawText.widest * (window.fontSize - 1)) * scale
 	end
-	local bars = metricBars
-	if bars and not stacked then
-		local first, second
-		for _, side in ipairs(bars) do
-			if side.id == a.ally then first = side end
-			if side.id == b.ally then second = side end
-		end
-		comparisonBars[1], comparisonBars[2] = first, second
-		bars = first and second and comparisonBars
-	end
+	local bars = selectedBars
 	local left, right = window.left + 8 * scale, window.right - 8 * scale
 	local rowPitch = window.rowHeight * scale
 	local metricTop = window.controlsTop + window.offset * scale
 	if bars and #bars > 2 then
 		metricTop = metricTop - rowPitch
-		drawText.metricLabel(BAR.I18N("ui.scouter.team_metrics", { default = "Team comparison bars" }), left, metricTop, 11)
+		drawText.metricLabel(metricHeading, left, metricTop, 11)
 	end
 
 	local domainTop = metricTop
@@ -16178,7 +16173,6 @@ function widget:DrawScreen()
 
 	if not stacked then
 		comparisonColors[1], comparisonColors[2] = teamColor(a.teamID), teamColor(b.teamID)
-		comparisonNames[1], comparisonNames[2] = teamName(a), teamName(b)
 	end
 	for index, domain in ipairs(domainOrder) do
 		local y = domainTop - index * rowPitch
@@ -16197,7 +16191,81 @@ function widget:DrawScreen()
 		hits[index] = hit
 	end
 	drawText.flush()
+end
+
+local function showMetricTooltip()
+	if not WG.tooltip or metricHitCount == 0 then return end
+	local x, y = Spring.GetMouseState()
+	if y < window.bodyBottom or y >= window.controlsTop then return end
+	for index = 1, metricHitCount do
+		local hit = metricHits[index]
+		if x >= hit.left and x <= hit.right and y >= hit.bottom and y < hit.top then
+			local metric, bars = hit.metric, hit.bars
+			local description = metric.description
+			if #bars > 2 then
+				for _, side in ipairs(bars) do
+					local value = side.values[metric.key]
+					description = description .. "\nTeam " .. (side.id + 1) .. ": "
+						.. (value and (metric.percent and string.format("%.0f%%", value) or compact(value)) or "?")
+				end
+			end
+			WG.tooltip.ShowTooltip("scouter_team_bar", description)
+		end
+	end
+end
+
+local function refreshTeamColor(teamID)
+	local color = teamColor(teamID)
+	local r, g, b = Spring.GetTeamColor(teamID)
+	if color[1] ~= r or color[2] ~= g or color[3] ~= b then
+		color[1], color[2], color[3] = r, g, b
+		colorRevision = colorRevision + 1
+	end
+end
+
+function widget:DrawScreen()
+	if not layoutIfAvailable() then return end
+	local hitBottom = window.bottom
+	if window.adjusting then hitBottom = math.min(hitBottom, window.controlsBottom) end
+	if window.teamMenu then hitBottom = math.min(hitBottom, window.teamMenuTop - window.teamMenuRows * 18 * window.toolbarScale) end
+	S.recordWindow(self, window.left, window.bottom, window.right, window.top, hitBottom)
+	local scale, draw = window.scale, WG.FlowUI.Draw
+	local font = WG.fonts.getFont(window.bold and "fonts/exo2/Exo2-Bold.ttf" or "fonts/Exo2-Regular.otf", 1, 0.2, 2)
+	if drawText.font ~= font then
+		drawText.font, drawText.widths, drawText.widest = font, {}, nil
+	end
+	local toolbarLabel = drawText.toolbarLabel
+	gl.Texture(false); gl.Color(1, 1, 1, 1)
+	shell.drawFrame(window, draw, true)
+	shell.drawHeading(window, header, font)
+	if window.hidden then
+		drawAdjust(toolbarLabel, drawText)
+		return
+	end
+	local a, b = selectedPair()
+	local stacked = allTeams()
+	for _, side in ipairs(sides) do refreshTeamColor(side.teamID) end
+	if metricBars then
+		for _, side in ipairs(metricBars) do refreshTeamColor(side.teamID) end
+	end
+	local bars = metricBars
+	if bars and not stacked then
+		local first, second
+		for _, side in ipairs(bars) do
+			if side.id == a.ally then first = side end
+			if side.id == b.ally then second = side end
+		end
+		comparisonBars[1], comparisonBars[2] = first, second
+		bars = first and second and comparisonBars
+	end
+	if not stacked then comparisonNames[1], comparisonNames[2] = teamName(a), teamName(b) end
+	local metricHeading = bars and #bars > 2 and BAR.I18N("ui.scouter.team_metrics", { default = "Team comparison bars" })
+	gl.Scissor(math.floor(window.left), math.floor(window.bodyBottom), math.floor(window.w), math.max(0, math.floor(window.controlsTop - window.bodyBottom)))
+	S.cachedPaint(self.paintCache, "bars", drawTeamContent, a, b, stacked, bars, metricHeading,
+		sides, metricBars, colorRevision, comparisonNames[1], comparisonNames[2], window.left, window.right,
+		window.controlsTop, window.offset, window.scale, window.fontSize, window.vertical, window.showLabels, font)
 	gl.Scissor(false)
+	showMetricTooltip()
 	S.drawContentScrollbar(window)
 	gl.Color(0.75, 0.77, 0.8, 1)
 	S.drawCornerGrips(window.left, window.bottom, window.right, scale)
@@ -16454,7 +16522,10 @@ local function rebuild()
 		add({ kind = "energyHeader" }, 20)
 		for _, category in ipairs(S.playerModel.energyCategories) do
 			local source = data.energy[category]
-			if source.count > 0 then add({ kind = "energy", name = category, count = source.count, output = source.output, share = source.share }, 17) end
+			if source.count > 0 then
+				add({ kind = "energy", name = category, count = tostring(source.count), output = number(source.output),
+					share = string.format("%.1f%%", source.share * 100) }, 17)
+			end
 		end
 		add({ kind = "text", text = "Army makeup" }, 22)
 		add({ kind = "armyGraphic" }, 54 + 2 * math.max(0, panel.fontSize - 11))
@@ -16829,26 +16900,24 @@ local function drawFocusFill(left, right, bottom, top, entry)
 	gl.Rect(left, bottom, left + (right - left) * entry.frames / panel.focusTotal, top)
 end
 
-function widget:DrawScreen()
-	if not layout() then return end
-	font = WG.fonts.getFont(panel.bold and "fonts/exo2/Exo2-Bold.ttf" or "fonts/Exo2-Regular.otf", 1, 0.2, 2)
-	local scale, draw = panel.scale, WG.FlowUI and WG.FlowUI.Draw
-	local toolbarScale = panel.toolbarScale
-	local bottom = panel.hidden and panel.controlsTop or panel.bottom
-	S.recordWindow(self, panel.left, bottom, panel.right, panel.top)
-	gl.Texture(false); gl.Color(1, 1, 1, 1)
-	shell.drawFrame(panel, draw, true)
-	if data and panel.nameMode == "Color" then
-		local r, g, b = Spring.GetTeamColor(data.team)
-		gl.Color(r, g, b, 1)
-		gl.Rect(panel.left + 8 * toolbarScale, panel.top - 18 * toolbarScale,
-			panel.left + 20 * toolbarScale, panel.top - 6 * toolbarScale)
+local function measuredWidth(value)
+	local cache = panel.textWidths
+	if not cache or panel.textWidthFont ~= font or panel.textWidthCount >= 256 then
+		cache = {}
+		panel.textWidths, panel.textWidthFont, panel.textWidthCount = cache, font, 0
 	end
-	shell.drawHeading(panel, header, font)
+	local width = cache[value]
+	if width == nil then
+		width = font:GetTextWidth(value)
+		cache[value] = width
+		panel.textWidthCount = panel.textWidthCount + 1
+	end
+	return width
+end
+
+local function drawSummary(bodyTop, r, g, b)
+	local scale = panel.scale
 	hitCount = 0
-	if panel.hidden then finishPlayerHits(); drawAdjust(); return end
-	local bodyTop = panel.controlsTop - 4 * scale
-	gl.Scissor(math.floor(panel.left), math.floor(panel.bodyBottom), math.floor(panel.widthPixels), math.max(0, math.floor(bodyTop - panel.bodyBottom)))
 	if panel.split then
 		local divider = panel.left + panel.summaryWidth
 		gl.Color(1, 1, 1, 0.18)
@@ -16867,8 +16936,8 @@ function widget:DrawScreen()
 				local start = left
 				for index, value in ipairs(row.values) do
 					local width = usable * (index == 3 and 0.40 or 0.30)
-					local labelWidth = font:GetTextWidth(value[1])
-					local combinedWidth = labelWidth + font:GetTextWidth(value[2])
+					local labelWidth = measuredWidth(value[1])
+					local combinedWidth = labelWidth + measuredWidth(value[2])
 					local size = math.min(panel.fontSize, (width - 4 * scale) / (math.max(1, combinedWidth) * scale))
 					local y = top - (15 + panel.fontSize - 11) * scale
 					text(value[1], start, y, size)
@@ -16876,7 +16945,7 @@ function widget:DrawScreen()
 					start = start + width
 				end
 			elseif row.kind == "text" or row.kind == "lab" then
-				local size = math.min(panel.fontSize, (columnWidth / scale - 30) / math.max(1, font:GetTextWidth(row.text)))
+				local size = math.min(panel.fontSize, (columnWidth / scale - 30) / math.max(1, measuredWidth(row.text)))
 				text(row.text, left, top - (15 + panel.fontSize - 11) * scale, size)
 				if row.factory then addPlayerHit(left, rowBottom, columnRight - 8 * scale, top, row.factory.unit) end
 			elseif row.kind == "energyHeader" or row.kind == "energy" then
@@ -16884,19 +16953,19 @@ function widget:DrawScreen()
 				local y = top - (13 + panel.fontSize - 11) * scale
 				local usable = columnWidth - 26 * scale
 				local source = header and "Energy source" or row.name
-				local count = header and "Count" or tostring(row.count)
-				local output = header and "E/s" or number(row.output)
-				local share = header and "% E" or string.format("%.1f%%", row.share * 100)
+				local count = header and "Count" or row.count
+				local output = header and "E/s" or row.output
+				local share = header and "% E" or row.share
 				local countRight, outputRight = left + usable * 0.58, left + usable * 0.80
-				local sourceSize = math.min(panel.fontSize - (header and 1 or 0), usable * 0.36 / (math.max(1, font:GetTextWidth(source)) * scale))
+				local sourceSize = math.min(panel.fontSize - (header and 1 or 0), usable * 0.36 / (math.max(1, measuredWidth(source)) * scale))
 				local valueSize = math.min(panel.fontSize - 1,
-					usable * 0.17 / (math.max(1, font:GetTextWidth(count), font:GetTextWidth(output), font:GetTextWidth(share)) * scale))
+					usable * 0.17 / (math.max(1, measuredWidth(count), measuredWidth(output), measuredWidth(share)) * scale))
 				text(source, left, y, sourceSize)
 				text(count, countRight, y, valueSize, "or", not header)
 				text(output, outputRight, y, valueSize, "or", not header)
 				text(share, left + usable, y, valueSize, "or", not header)
 			elseif row.kind == "armyGraphic" then
-				local color = { Spring.GetTeamColor(data.team) }; color[4] = 1
+				local color = { r, g, b, 1 }
 				local chartRight = columnRight - 18 * scale
 				local tooltip = S.drawArmyGraphic(data, left, top, chartRight, font, panel.fontSize, scale, color)
 				addPlayerHit(left, rowBottom, chartRight, top, nil, tooltip)
@@ -16909,9 +16978,9 @@ function widget:DrawScreen()
 					local cellLeft = left + (index - 1) * cellWidth
 					local nameX = cellLeft + 10 * scale
 					local durationRight = cellLeft + cellWidth - 4 * scale
-					local durationWidth = font:GetTextWidth(entry.duration) * size * scale
+					local durationWidth = measuredWidth(entry.duration) * size * scale
 					local nameSize = math.min(size, (durationRight - durationWidth - nameX - 5 * scale)
-						/ (math.max(1, font:GetTextWidth(entry.name)) * scale))
+						/ (math.max(1, measuredWidth(entry.name)) * scale))
 					local barRight = cellLeft + cellWidth - 2 * scale
 					drawFocusFill(cellLeft, barRight, y - 3 * scale, top - scale, entry)
 					gl.Color(entry.color[1], entry.color[2], entry.color[3], 1)
@@ -16925,9 +16994,9 @@ function widget:DrawScreen()
 				local barRight = columnRight - 18 * scale
 				local durationRight = barRight - 5 * scale
 				local nameX = left + 5 * scale
-				local durationWidth = font:GetTextWidth(row.duration) * size * scale
+				local durationWidth = measuredWidth(row.duration) * size * scale
 				local nameSize = math.min(size, (durationRight - durationWidth - nameX - 6 * scale) /
-					(math.max(1, font:GetTextWidth(row.name)) * scale))
+					(math.max(1, measuredWidth(row.name)) * scale))
 				drawFocusFill(left, barRight, y - 3 * scale, top - scale, row)
 				text(row.name, nameX, y, nameSize, "o", true)
 				text(row.duration, durationRight, y, size, "or", true)
@@ -16936,6 +17005,32 @@ function widget:DrawScreen()
 		end
 	end
 	finishPlayerHits()
+end
+
+function widget:DrawScreen()
+	if not layout() then return end
+	font = WG.fonts.getFont(panel.bold and "fonts/exo2/Exo2-Bold.ttf" or "fonts/Exo2-Regular.otf", 1, 0.2, 2)
+	local scale, draw = panel.scale, WG.FlowUI and WG.FlowUI.Draw
+	local toolbarScale = panel.toolbarScale
+	local bottom = panel.hidden and panel.controlsTop or panel.bottom
+	S.recordWindow(self, panel.left, bottom, panel.right, panel.top,
+		panel.adjusting and math.min(bottom, panel.controlsBottom) or bottom)
+	gl.Texture(false); gl.Color(1, 1, 1, 1)
+	shell.drawFrame(panel, draw, true)
+	if data and panel.nameMode == "Color" then
+		local r, g, b = Spring.GetTeamColor(data.team)
+		gl.Color(r, g, b, 1)
+		gl.Rect(panel.left + 8 * toolbarScale, panel.top - 18 * toolbarScale,
+			panel.left + 20 * toolbarScale, panel.top - 6 * toolbarScale)
+	end
+	shell.drawHeading(panel, header, font)
+	if panel.hidden then drawAdjust(); return end
+	local bodyTop = panel.controlsTop - 4 * scale
+	gl.Scissor(math.floor(panel.left), math.floor(panel.bodyBottom), math.floor(panel.widthPixels), math.max(0, math.floor(bodyTop - panel.bodyBottom)))
+	local r, g, b
+	if data then r, g, b = Spring.GetTeamColor(data.team) end
+	S.cachedPaint(self.paintCache, "summary", drawSummary, bodyTop, r, g, b,
+		rows, font, panel.fontSize, scale, panel.left, panel.right, panel.bodyBottom, panel.summaryWidth, panel.split, panel.offset)
 	iconGrid.draw(bodyTop, draw)
 	gl.Scissor(false)
 	S.drawContentScrollbar(panel.scrollTarget)
@@ -17123,7 +17218,10 @@ S.factories.events = function(widget)
 	local function rebuildLines()
 		local history = S.children.core:GetEventHistory()
 		local scale = window.scale
-		local titleWidth = math.max(46, font:GetTextWidth("00:00") * (fontSize - 1) + 14)
+		if window.wrapFont ~= font or window.wrapSize ~= fontSize then
+			window.titleWidth = math.max(46, font:GetTextWidth("00:00") * (fontSize - 1) + 14)
+		end
+		local titleWidth = window.titleWidth
 		local textWidth = (window.right - window.left) / scale - titleWidth - 20
 		if window.history ~= history or window.count ~= #history or window.wrapWidth ~= textWidth
 			or window.wrapSize ~= fontSize or window.wrapFont ~= font then
@@ -17139,7 +17237,6 @@ S.factories.events = function(widget)
 			window.lines, window.offset = lines, offset
 			window.history, window.count, window.wrapWidth, window.wrapSize, window.wrapFont = history, #history, textWidth, fontSize, font
 		end
-		window.titleWidth = titleWidth
 		window.rows = math.max(0, math.floor((window.contentTop - window.bottom - 8 * scale) / ((fontSize + 3) * scale)))
 		window.offset = math.max(0, math.min(window.offset, #window.lines - window.rows))
 		S.setContentScrollbar(window, false, window.left, window.bottom, window.right, window.contentTop - 3 * scale,
@@ -17441,7 +17538,7 @@ local function StartVote(name) -- when called without params its just to refresh
 		xpos = math.max(width / 2, math.min(vsx - width / 2, positionX and positionX * vsx + width / 2 or xpos))
 		ypos = math.max(height / 2, math.min(vsy - height / 2, positionY and positionY * vsy - height / 2 or ypos))
 		local left, bottom, right, top = xpos - width / 2, ypos - height / 2, xpos + width / 2, ypos + height / 2
-		local placedLeft, placedBottom, placedRight, placedTop = shell.avoidMinimap(left, bottom, right, top, vsx, vsy)
+		local placedLeft, placedBottom, placedRight, placedTop = shell.avoidMinimap(left, bottom, right, top, vsx, vsy, nil, nil, voteWindow.allowMinimapOverlap)
 		minimapBlocked, minimapRevision = not placedLeft, S.minimap.revision
 		if placedLeft then xpos, ypos = placedLeft + width / 2, placedTop - height / 2 end
 		hovered = nil
@@ -19369,6 +19466,30 @@ function widget:Shutdown()
 	S.stopComponents()
 end
 
+local function profilePanel(key)
+	local panel = S.profile.panels[key]
+	if not panel then
+		panel = { draw = 0, draws = 0, hit = 0, hits = 0, rebuilds = 0 }
+		S.profile.panels[key] = panel
+	end
+	return panel
+end
+
+local function finishProfile()
+	local profile = S.profile
+	local elapsed = math.max(0.001, Spring.DiffTimers(Spring.GetTimer(), profile.start))
+	Spring.Echo(string.format("[Scouter profile] %.1fs, frame %d to %d, %.1f FPS average",
+		elapsed, profile.frame, Spring.GetGameFrame(), profile.draws / elapsed))
+	for _, key in ipairs(S.componentOrder) do
+		local panel = profile.panels[key]
+		if panel then
+			Spring.Echo(string.format("[Scouter profile] %s draw %.2f ms/s (%d), hit %.2f ms/s (%d), cache rebuilds %d",
+				key, panel.draw * 1000 / elapsed, panel.draws, panel.hit * 1000 / elapsed, panel.hits, panel.rebuilds))
+		end
+	end
+	S.profile = nil
+end
+
 function widget:Update(dt)
 	if S.reloadRequested then
 		S.reloadRequested = nil
@@ -19377,7 +19498,7 @@ function widget:Update(dt)
 		return
 	end
 	if S.phase == "reloading" then return end
-	S.readMinimap()
+	if S.profile and Spring.DiffTimers(Spring.GetTimer(), S.profile.start) >= 10 then finishProfile() end
 	S.tickTakeover()
 	if S.reloadRequested then return end
 	if S.phase == "active" then S.updateResolution(dt) end
@@ -19387,16 +19508,28 @@ end
 
 function widget:DrawScreen()
 	if Spring.IsGUIHidden() then return end
-	S.readMinimap()
+	if S.phase == "active" and not S.minimapSampled then
+		S.readMinimap()
+		S.minimapSampled = not S.minimap.maximized
+	end
 	S.drawEpoch = S.drawEpoch + 1
 	if S.minimap.maximized then return end
+	if S.profile then S.profile.draws = S.profile.draws + 1 end
 	if S.phase == "active" then
 		for _, key in ipairs(S.drawOrder) do
 			local child = S.visibleChild(key)
 			if child and child.DrawScreen then
 				child.paintCache = child.paintCache or {}
 				S.paintOwner, S.paintIndex = child, 1
-				child:DrawScreen()
+				if S.profile then
+					local panel, start = profilePanel(key), Spring.GetTimer()
+					S.profilePanel = panel
+					child:DrawScreen()
+					S.profilePanel = nil
+					panel.draw, panel.draws = panel.draw + Spring.DiffTimers(Spring.GetTimer(), start), panel.draws + 1
+				else
+					child:DrawScreen()
+				end
 				S.paintOwner = nil
 			end
 		end
@@ -19404,23 +19537,32 @@ function widget:DrawScreen()
 	S.drawControl()
 end
 
-function S.windowAt(x, y)
+local function isAbovePanel(child, key, x, y, useDrawnBounds)
+	local bounds = useDrawnBounds and child.snapBounds
+	if bounds and bounds.hitBottom and bounds.epoch == S.drawEpoch
+		and (x < bounds.left or x > bounds.right or y < bounds.hitBottom or y > bounds.top) then return false end
+	if not S.profile then return child:IsAbove(x, y) end
+	local panel, start = profilePanel(key), Spring.GetTimer()
+	local hit = child:IsAbove(x, y)
+	panel.hit, panel.hits = panel.hit + Spring.DiffTimers(Spring.GetTimer(), start), panel.hits + 1
+	return hit
+end
+
+function S.windowAt(x, y, useDrawnBounds)
 	if S.phase ~= "active" then return end
 	for _, key in ipairs(S.mouseOrder) do
 		local child = S.visibleChild(key)
-		if child and child.IsAbove and child:IsAbove(x, y) then return child, key end
+		if child and child.IsAbove and isAbovePanel(child, key, x, y, useDrawnBounds) then return child, key end
 		if child and key == "camera" and WG.playertv and S.inPosition(WG.playertv.GetPosition(), x, y) then return child end
 	end
 end
 
 function widget:IsAbove(x, y)
-	S.readMinimap()
 	if S.overMinimap(x, y) then return false end
-	return S.overControl(x, y) or S.windowAt(x, y) ~= nil
+	return S.overControl(x, y) or S.windowAt(x, y, true) ~= nil
 end
 
 function widget:GetTooltip(x, y)
-	S.readMinimap()
 	if S.overMinimap(x, y) then return "" end
 	if S.overControl(x, y) then return BAR.I18N("ui.scouter.menu_hint", { default = "Enable Scouter or restore the original BAR interface." }) end
 	local child, key = S.windowAt(x, y)
@@ -19431,7 +19573,6 @@ function widget:GetTooltip(x, y)
 end
 
 function widget:MousePress(x, y, button)
-	S.readMinimap()
 	if S.overMinimap(x, y) then return false end
 	if button == 1 and S.overControl(x, y) then S.controlPressed = true; return true end
 	if S.phase ~= "active" then return false end
@@ -19458,7 +19599,6 @@ end
 function widget:MouseMove(...)
 	if S.fontSliderDrag then S.dragFontSlider(...); return true end
 	if S.mouseOwner and S.mouseOwner.MouseMove then
-		S.readMinimap()
 		return S.mouseOwner:MouseMove(...)
 	end
 end
@@ -19476,7 +19616,6 @@ function widget:MouseRelease(x, y, button)
 end
 
 function widget:MouseWheel(up, ...)
-	S.readMinimap()
 	if S.overMinimap(Spring.GetMouseState()) then return false end
 	if S.phase ~= "active" then return false end
 	for _, key in ipairs(S.wheelOrder) do
@@ -19495,6 +19634,11 @@ for _, name in ipairs({ "KeyPress", "KeyRelease", "TextInput" }) do
 end
 
 function widget:TextCommand(command)
+	if command == "scouterprofile" and S.phase == "active" then
+		S.profile = { start = Spring.GetTimer(), frame = Spring.GetGameFrame(), panels = {}, draws = 0 }
+		Spring.Echo("[Scouter profile] Sampling for 10 seconds")
+		return true
+	end
 	if command == "scouter" or command == "spectatorhud" then
 		S.requestToggle()
 		return true
@@ -19551,7 +19695,12 @@ function widget:SetConfigData(config)
 	end
 end
 
-for _, name in ipairs({ "ViewResize", "LanguageChanged", "PlayerChanged", "TeamDied", "GameFrame", "GameStart", "GameOver", "GameProgress",
+function widget:ViewResize(...)
+	S.minimapSampled = false
+	return S.forward("ViewResize", ...)
+end
+
+for _, name in ipairs({ "LanguageChanged", "PlayerChanged", "TeamDied", "GameFrame", "GameStart", "GameOver", "GameProgress",
 	"SettingChanged", "SelectionChanged", "UnitCreated", "UnitDestroyed", "UnitDamaged", "UnitFinished", "UnitGiven", "UnitTaken",
 	"UnitFromFactory", "UnitEnteredLos", "UnitLeftLos", "MapDrawCmd", "AddConsoleLine", "RecvLuaMsg", "PlayerAdded", "FontsChanged", "ApmEvent" }) do
 	widget[name] = function(_, ...) return S.forward(name, ...) end

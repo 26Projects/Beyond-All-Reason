@@ -58,6 +58,30 @@ function widget:Shutdown()
 	S.stopComponents()
 end
 
+local function profilePanel(key)
+	local panel = S.profile.panels[key]
+	if not panel then
+		panel = { draw = 0, draws = 0, hit = 0, hits = 0, rebuilds = 0 }
+		S.profile.panels[key] = panel
+	end
+	return panel
+end
+
+local function finishProfile()
+	local profile = S.profile
+	local elapsed = math.max(0.001, Spring.DiffTimers(Spring.GetTimer(), profile.start))
+	Spring.Echo(string.format("[Scouter profile] %.1fs, frame %d to %d, %.1f FPS average",
+		elapsed, profile.frame, Spring.GetGameFrame(), profile.draws / elapsed))
+	for _, key in ipairs(S.componentOrder) do
+		local panel = profile.panels[key]
+		if panel then
+			Spring.Echo(string.format("[Scouter profile] %s draw %.2f ms/s (%d), hit %.2f ms/s (%d), cache rebuilds %d",
+				key, panel.draw * 1000 / elapsed, panel.draws, panel.hit * 1000 / elapsed, panel.hits, panel.rebuilds))
+		end
+	end
+	S.profile = nil
+end
+
 function widget:Update(dt)
 	if S.reloadRequested then
 		S.reloadRequested = nil
@@ -66,7 +90,7 @@ function widget:Update(dt)
 		return
 	end
 	if S.phase == "reloading" then return end
-	S.readMinimap()
+	if S.profile and Spring.DiffTimers(Spring.GetTimer(), S.profile.start) >= 10 then finishProfile() end
 	S.tickTakeover()
 	if S.reloadRequested then return end
 	if S.phase == "active" then S.updateResolution(dt) end
@@ -76,16 +100,28 @@ end
 
 function widget:DrawScreen()
 	if Spring.IsGUIHidden() then return end
-	S.readMinimap()
+	if S.phase == "active" and not S.minimapSampled then
+		S.readMinimap()
+		S.minimapSampled = not S.minimap.maximized
+	end
 	S.drawEpoch = S.drawEpoch + 1
 	if S.minimap.maximized then return end
+	if S.profile then S.profile.draws = S.profile.draws + 1 end
 	if S.phase == "active" then
 		for _, key in ipairs(S.drawOrder) do
 			local child = S.visibleChild(key)
 			if child and child.DrawScreen then
 				child.paintCache = child.paintCache or {}
 				S.paintOwner, S.paintIndex = child, 1
-				child:DrawScreen()
+				if S.profile then
+					local panel, start = profilePanel(key), Spring.GetTimer()
+					S.profilePanel = panel
+					child:DrawScreen()
+					S.profilePanel = nil
+					panel.draw, panel.draws = panel.draw + Spring.DiffTimers(Spring.GetTimer(), start), panel.draws + 1
+				else
+					child:DrawScreen()
+				end
 				S.paintOwner = nil
 			end
 		end
@@ -93,23 +129,32 @@ function widget:DrawScreen()
 	S.drawControl()
 end
 
-function S.windowAt(x, y)
+local function isAbovePanel(child, key, x, y, useDrawnBounds)
+	local bounds = useDrawnBounds and child.snapBounds
+	if bounds and bounds.hitBottom and bounds.epoch == S.drawEpoch
+		and (x < bounds.left or x > bounds.right or y < bounds.hitBottom or y > bounds.top) then return false end
+	if not S.profile then return child:IsAbove(x, y) end
+	local panel, start = profilePanel(key), Spring.GetTimer()
+	local hit = child:IsAbove(x, y)
+	panel.hit, panel.hits = panel.hit + Spring.DiffTimers(Spring.GetTimer(), start), panel.hits + 1
+	return hit
+end
+
+function S.windowAt(x, y, useDrawnBounds)
 	if S.phase ~= "active" then return end
 	for _, key in ipairs(S.mouseOrder) do
 		local child = S.visibleChild(key)
-		if child and child.IsAbove and child:IsAbove(x, y) then return child, key end
+		if child and child.IsAbove and isAbovePanel(child, key, x, y, useDrawnBounds) then return child, key end
 		if child and key == "camera" and WG.playertv and S.inPosition(WG.playertv.GetPosition(), x, y) then return child end
 	end
 end
 
 function widget:IsAbove(x, y)
-	S.readMinimap()
 	if S.overMinimap(x, y) then return false end
-	return S.overControl(x, y) or S.windowAt(x, y) ~= nil
+	return S.overControl(x, y) or S.windowAt(x, y, true) ~= nil
 end
 
 function widget:GetTooltip(x, y)
-	S.readMinimap()
 	if S.overMinimap(x, y) then return "" end
 	if S.overControl(x, y) then return BAR.I18N("ui.scouter.menu_hint", { default = "Enable Scouter or restore the original BAR interface." }) end
 	local child, key = S.windowAt(x, y)
@@ -120,7 +165,6 @@ function widget:GetTooltip(x, y)
 end
 
 function widget:MousePress(x, y, button)
-	S.readMinimap()
 	if S.overMinimap(x, y) then return false end
 	if button == 1 and S.overControl(x, y) then S.controlPressed = true; return true end
 	if S.phase ~= "active" then return false end
@@ -147,7 +191,6 @@ end
 function widget:MouseMove(...)
 	if S.fontSliderDrag then S.dragFontSlider(...); return true end
 	if S.mouseOwner and S.mouseOwner.MouseMove then
-		S.readMinimap()
 		return S.mouseOwner:MouseMove(...)
 	end
 end
@@ -165,7 +208,6 @@ function widget:MouseRelease(x, y, button)
 end
 
 function widget:MouseWheel(up, ...)
-	S.readMinimap()
 	if S.overMinimap(Spring.GetMouseState()) then return false end
 	if S.phase ~= "active" then return false end
 	for _, key in ipairs(S.wheelOrder) do
@@ -184,6 +226,11 @@ for _, name in ipairs({ "KeyPress", "KeyRelease", "TextInput" }) do
 end
 
 function widget:TextCommand(command)
+	if command == "scouterprofile" and S.phase == "active" then
+		S.profile = { start = Spring.GetTimer(), frame = Spring.GetGameFrame(), panels = {}, draws = 0 }
+		Spring.Echo("[Scouter profile] Sampling for 10 seconds")
+		return true
+	end
 	if command == "scouter" or command == "spectatorhud" then
 		S.requestToggle()
 		return true
@@ -240,7 +287,12 @@ function widget:SetConfigData(config)
 	end
 end
 
-for _, name in ipairs({ "ViewResize", "LanguageChanged", "PlayerChanged", "TeamDied", "GameFrame", "GameStart", "GameOver", "GameProgress",
+function widget:ViewResize(...)
+	S.minimapSampled = false
+	return S.forward("ViewResize", ...)
+end
+
+for _, name in ipairs({ "LanguageChanged", "PlayerChanged", "TeamDied", "GameFrame", "GameStart", "GameOver", "GameProgress",
 	"SettingChanged", "SelectionChanged", "UnitCreated", "UnitDestroyed", "UnitDamaged", "UnitFinished", "UnitGiven", "UnitTaken",
 	"UnitFromFactory", "UnitEnteredLos", "UnitLeftLos", "MapDrawCmd", "AddConsoleLine", "RecvLuaMsg", "PlayerAdded", "FontsChanged", "ApmEvent" }) do
 	widget[name] = function(_, ...) return S.forward(name, ...) end

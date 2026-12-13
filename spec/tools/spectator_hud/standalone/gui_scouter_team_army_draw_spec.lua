@@ -1,17 +1,19 @@
 local path = "tools/spectator_hud/standalone/gui_scouter_spectator.lua"
 
 describe("Scouter Team Armies drawing", function()
-	it("draws the bar labels in a shared batch and reuses measurements on the next frame", function()
+	it("batches bar labels and replays drawn bars until their appearance changes", function()
 		local file = assert(io.open(path, "rb"))
 		local source = file:read("*a")
 		file:close()
 		local shell = assert(source:match("(local function paintShellButton.-)S%.model ="))
 		local component = assert(source:match("(local armyStyles = .-)S%.factories%.player"))
+		local cache = assert(source:match("(function S%.cachedPaint.-)function S%.paintPanelBackground"))
 		local function noop() end
 		local function one()
 			return 1
 		end
 		local printed, batches, measurements, rectangles = {}, 0, 0, 0
+		local builds, calls = 0, 0
 		local font = {
 			Begin = function()
 				batches = batches + 1
@@ -99,11 +101,20 @@ describe("Scouter Team Armies drawing", function()
 			end },
 			unpack = unpack or table.unpack,
 		}, { __index = _G })
-		local code = shell .. component
+		env.gl.CreateList = function(painter, ...)
+			builds = builds + 1
+			painter(...)
+			return builds
+		end
+		env.gl.CallList = function()
+			calls = calls + 1
+		end
+		env.gl.DeleteList = noop
+		local code = cache .. shell .. component
 		local chunk = loadstring and setfenv(assert(loadstring(code)), env)
 			or assert(load(code, path, "t", env))
 		chunk()
-		local widget = {}
+		local widget = { paintCache = {} }
 		env.S.factories.teamArmy(widget)
 		widget:SetConfigData({ gameID = "test", viewMode = "comparison", vertical = false })
 		widget:Initialize()
@@ -116,14 +127,16 @@ describe("Scouter Team Armies drawing", function()
 		local firstMeasurements = measurements
 		batches, printed = 0, {}
 		widget:DrawScreen()
-		assert.equals(2, batches)
+		assert.equals(1, batches)
+		assert.equals(1, builds)
+		assert.equals(2, calls)
 		assert.equals(firstMeasurements, measurements)
-		assert.is_true(printed["80"] and printed.Land)
 
 		widget:SetConfigData({ gameID = "test", viewMode = "stacked", vertical = true, showLabels = false })
 		batches, printed = 0, {}
 		widget:DrawScreen()
 		assert.equals(2, batches)
+		assert.equals(2, builds)
 		assert.is_nil(printed.Land)
 		assert.is_true(printed["Team comparison bars"])
 

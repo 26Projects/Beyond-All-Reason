@@ -353,7 +353,9 @@ function widget:ViewResize()
 	font2 = WG.fonts.getFont(2)
 
 	local panel = WG.scouterTeamArmy and WG.scouterTeamArmy.GetPosition()
-	local catchupTop = panel and panel[3] - 30 or vsy - 8 * ui_scale
+	local defaultTop = vsy - 8 * ui_scale
+	local catchupTop = panel and panel[3] - 30 or defaultTop
+	if catchupTop < height or catchupTop > vsy then catchupTop = defaultTop end
 	rejoinArea = {
 		mathFloor(0.5 * vsx) - mathFloor(width * 0.5),
 		(catchupTop - mathFloor(height * 0.5)) - mathFloor(height * 0.5),

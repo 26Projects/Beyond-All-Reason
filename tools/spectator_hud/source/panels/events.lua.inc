@@ -51,7 +51,10 @@ S.factories.events = function(widget)
 	local function rebuildLines()
 		local history = S.children.core:GetEventHistory()
 		local scale = window.scale
-		local titleWidth = math.max(46, font:GetTextWidth("00:00") * (fontSize - 1) + 14)
+		if window.wrapFont ~= font or window.wrapSize ~= fontSize then
+			window.titleWidth = math.max(46, font:GetTextWidth("00:00") * (fontSize - 1) + 14)
+		end
+		local titleWidth = window.titleWidth
 		local textWidth = (window.right - window.left) / scale - titleWidth - 20
 		if window.history ~= history or window.count ~= #history or window.wrapWidth ~= textWidth
 			or window.wrapSize ~= fontSize or window.wrapFont ~= font then
@@ -67,7 +70,6 @@ S.factories.events = function(widget)
 			window.lines, window.offset = lines, offset
 			window.history, window.count, window.wrapWidth, window.wrapSize, window.wrapFont = history, #history, textWidth, fontSize, font
 		end
-		window.titleWidth = titleWidth
 		window.rows = math.max(0, math.floor((window.contentTop - window.bottom - 8 * scale) / ((fontSize + 3) * scale)))
 		window.offset = math.max(0, math.min(window.offset, #window.lines - window.rows))
 		S.setContentScrollbar(window, false, window.left, window.bottom, window.right, window.contentTop - 3 * scale,

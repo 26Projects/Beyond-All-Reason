@@ -243,7 +243,7 @@ local function layoutGeometry(width, height, uiScale, viewLeft, viewBottom, scre
 	local adjustBottom = adjusting and top - (22 + controlsHeight) * scale - rowLayout.adjustHeight * toolbarFactor * scale or bottom
 	local lowerEdge = math.min(adjustBottom, bottom)
 	local placedLeft, placedBottom, placedRight, placedTop = shell.avoidMinimap(left, bottom, right, top,
-		screenWidth or width, screenHeight or height, nil, lowerEdge)
+		screenWidth or width, screenHeight or height, nil, lowerEdge, rosterWindow.allowMinimapOverlap)
 	if not placedLeft then return false, right - left, top - lowerEdge end
 	left, bottom, right, top = placedLeft, placedBottom, placedRight, placedTop
 	if rowLayout.scroll.maximum > 0 then

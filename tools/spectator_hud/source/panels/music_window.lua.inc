@@ -50,7 +50,7 @@ function widget:DrawScreen()
 	if not updatePosition() then return end
 	if not showGUI then return end
 	drawMusicToolbar()
-	S.recordWindow(self, left, bottom, right, top)
+	S.recordWindow(self, left, bottom, right, top, bottom)
 	S.drawCornerGrips(left, bottom, right, widgetScale)
 	gl.Texture(false); gl.Color(0.65, 0.67, 0.7, 0.8)
 	for i = 1, 3 do

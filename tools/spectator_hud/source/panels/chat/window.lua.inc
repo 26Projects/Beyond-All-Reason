@@ -52,7 +52,8 @@ function state.scouterLayout(hitTestOnly)
 	if not chatShell.place(window, width, height, window.widthPixels, window.heightPixels, visibleHeight, avoidanceHeight) then return false end
 	window.bottom = window.top - window.heightPixels
 	if window.lastLeft ~= window.left or window.lastTop ~= window.top or window.lastWidth ~= window.widthPixels or window.lastHeight ~= window.heightPixels then
-		__spectator_chat_updateTextInputDlist, state.uiDirty = true, true
+		__spectator_chat_updateTextInputDlist = true
+		if window.lastWidth ~= window.widthPixels then state.uiDirty = true end
 		window.lastLeft, window.lastTop, window.lastWidth, window.lastHeight = window.left, window.top, window.widthPixels, window.heightPixels
 	end
 	window.controlsTop, window.controlsBottom = window.header, window.header - 76 * window.toolbarScale
@@ -219,7 +220,7 @@ function widget:DrawScreen()
 	if Spring.IsGUIHidden() or __spectator_chat_chobbyInterface then return end
 	if not state.scouterLayout() then return end
 	local window = state.scouterWindow
-	S.recordWindow(self, window.left, window.visibleBottom, window.right, window.top)
+	S.recordWindow(self, window.left, window.visibleBottom, window.right, window.top, window.visibleBottom)
 	local toolbarScale = window.toolbarScale
 	local draw = WG.FlowUI and WG.FlowUI.Draw
 	gl.Texture(false)
