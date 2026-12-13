@@ -460,6 +460,278 @@ function S.dragFontSlider(x)
 	S.setManualFontSize(drag.key, 10 + math.floor(14 * fraction + 0.5))
 end
 
+local function paintShellButton(font, text, x, y, size, maxWidth)
+	if maxWidth then size = math.min(size, maxWidth / math.max(1, font:GetTextWidth(text))) end
+	font:Print(text, x, y, size, "oc")
+end
+
+S.windowShell = {}
+
+function S.windowShell.avoidMinimap(left, bottom, right, top, viewportWidth, viewportHeight, offset, avoidanceBottom)
+	local dx, dy = (offset or S.minimapOffset)(left, avoidanceBottom or bottom, right, top, viewportWidth, viewportHeight)
+	if not dx then return end
+	return left + dx, bottom + dy, right + dx, top + dy
+end
+
+function S.windowShell.place(window, viewportWidth, viewportHeight, width, height, visibleHeight, avoidanceHeight, offset, anchorX, anchorY)
+	local left = math.max(0, math.min(viewportWidth - width, (anchorX or window.x) * viewportWidth))
+	local top = math.max(height, math.min(viewportHeight, (anchorY or window.y) * viewportHeight))
+	local placedLeft, bottom, right, placedTop = S.windowShell.avoidMinimap(left, top - visibleHeight,
+		left + width, top, viewportWidth, viewportHeight, offset, top - math.max(visibleHeight, avoidanceHeight))
+	if not placedLeft then return false end
+	window.left, window.bottom, window.right, window.top = placedLeft, bottom, right, placedTop
+	window.header = window.top - 24 * window.toolbarScale
+	return true
+end
+
+function S.windowShell.adjustBounds(window, fade, scale)
+	scale = scale or window.toolbarScale
+	window.fadeLeft = window.left + fade.left * scale
+	window.fadeRight = window.left + (fade.left + fade.width) * scale
+	window.fadeY = window.header - fade.drop * scale
+end
+
+function S.windowShell.drawBackground(window, bodyBehindHeader, headerOnly)
+	local bodyTop = bodyBehindHeader and window.top or window.header
+	if not headerOnly and (not window.hidden or (not bodyBehindHeader and window.bottom < window.header)) then
+		S.drawPanelBackground(window.left, window.bottom, window.right, bodyTop, window.opacity)
+	end
+	S.drawPanelBackground(window.left, window.header, window.right, window.top, window.opacity, true)
+end
+
+function S.windowShell.drawHeaderButton(window, draw, left, right, fallbackColor, buttonDepth)
+	local scale = window.toolbarScale
+	local bottom = window.top - (buttonDepth or 22) * scale
+	if draw and draw.Button then
+		draw.Button(window.right - left * scale, bottom, window.right - right * scale, window.top - 2 * scale)
+	elseif fallbackColor then
+		gl.Color(unpack(fallbackColor))
+		gl.Rect(window.right - left * scale, bottom, window.right - right * scale, window.top - 2 * scale)
+	end
+end
+
+function S.windowShell.drawButton(window, draw, adjust, fallbackColor, buttonDepth)
+	S.windowShell.drawHeaderButton(window, draw, adjust and 76 or 134, adjust and 2 or 86, fallbackColor, buttonDepth)
+end
+
+function S.windowShell.drawFrame(window, draw, bodyBehindHeader)
+	S.windowShell.drawBackground(window, bodyBehindHeader)
+	S.windowShell.drawButton(window, draw, false)
+	S.windowShell.drawButton(window, draw, true)
+end
+
+function S.windowShell.drawOpacity(window, scale, knobHeight)
+	local y = window.fadeY
+	gl.Color(0.4, 0.42, 0.44, 1)
+	gl.Rect(window.fadeLeft, y - scale, window.fadeRight, y + scale)
+	local knob = window.fadeLeft + (window.fadeRight - window.fadeLeft) * window.opacity
+	gl.Color(0.8, 0.82, 0.84, 1)
+	gl.Rect(knob - 2 * scale, y - knobHeight * scale, knob + 2 * scale, y + knobHeight * scale)
+end
+
+function S.windowShell.drawSliders(window, key, fontSliderY, knobHeight)
+	S.drawFontSlider(key, window.left, fontSliderY, window.toolbarScale, window.fontSize)
+	S.windowShell.drawOpacity(window, window.toolbarScale, knobHeight)
+end
+
+function S.windowShell.setOpacity(window, x)
+	window.opacity = math.max(0, math.min(1, (x - window.fadeLeft) / (window.fadeRight - window.fadeLeft)))
+end
+
+function S.windowShell.pressOpacity(window, x, y, hitHeight, scale)
+	scale = scale or window.toolbarScale
+	if x >= window.fadeLeft - 4 * scale and x <= window.fadeRight + 4 * scale
+		and (not hitHeight or math.abs(y - window.fadeY) <= hitHeight * scale) then
+		window.fadeDragging = true
+		S.windowShell.setOpacity(window, x)
+		return true
+	end
+end
+
+function S.windowShell.beginDrag(window, x, y)
+	window.dragX, window.dragY = x - window.left, y - window.top
+end
+
+function S.windowShell.moveDrag(window, widget, x, y, width, height)
+	return S.snapWindow(widget, x - window.dragX, y - window.dragY, width, height)
+end
+
+function S.windowShell.pressHeader(window, x, y, adjustEdge, buttonsOnly)
+	local scale = window.toolbarScale
+	if x >= window.right - 134 * scale and x <= window.right - 86 * scale then
+		window.hidden, window.adjusting = not window.hidden, false
+	elseif x >= window.right - 76 * scale and x <= window.right - adjustEdge * scale then
+		window.adjusting = not window.adjusting
+	elseif buttonsOnly then
+		return false
+	else
+		S.windowShell.beginDrag(window, x, y)
+	end
+	return true
+end
+
+function S.windowShell.beginResize(window, x, y, startHeight, resizeScale)
+	local width, height = Spring.GetViewGeometry()
+	window.x, window.y = window.left / width, window.top / height
+	window.resize = S.beginCornerResize(x, y, window.left, window.bottom, window.right,
+		resizeScale or window.scale, width, startHeight or window.height)
+end
+
+function S.windowShell.move(window, widget, x, y, minWidth, minHeight, referenceWidth, referenceHeight, baseFontSize, independentHeight)
+	if window.fadeDragging then
+		S.windowShell.setOpacity(window, x)
+	elseif window.dragX then
+		local width, height = Spring.GetViewGeometry()
+		window.x, window.y = S.windowShell.moveDrag(window, widget, x, y, width, height)
+	elseif window.resize then
+		local width = Spring.GetViewGeometry()
+		window.width, window.height = S.cornerResize(window.resize, x, y, minWidth, minHeight, referenceWidth, referenceHeight,
+			baseFontSize or 11, independentHeight)
+		window.x = S.cornerAnchor(window.resize, window.width, width)
+	end
+end
+
+function S.windowShell.release(window)
+	window.dragX, window.dragY, window.resize, window.fadeDragging = nil, nil, nil, nil
+end
+
+function S.windowShell.drawHeading(window, options, font)
+	local scale = window.toolbarScale
+	gl.Color(1, 1, 1, 1)
+	font:Begin()
+	font:SetOutlineColor(0, 0, 0, 1)
+	font:SetTextColor(1, 1, 1, 1)
+	local y = window.top - options.titleDrop * scale
+	local buttonY = window.top - (options.buttonDrop or options.titleDrop) * scale
+	local buttonSize = (options.fitButtons and 10 or S.headerTextSize(scale, 10)) * scale
+	if options.drawTitle then
+		options.drawTitle(font, window.left + 8 * scale, y, scale)
+	else
+		local title = options.titleKey and BAR.I18N("ui.scouter." .. options.titleKey, { default = options.title }) or options.title
+		local titleWidth = options.titleWidth and options.titleWidth * scale or window.right - window.left - 146 * scale
+		local titleSize = options.titleKey and math.min(12 * scale, titleWidth / math.max(1, font:GetTextWidth(title)))
+			or S.headerTextSize(scale, 12) * scale
+		font:Print(title, window.left + 8 * scale, y, titleSize, "o")
+	end
+	paintShellButton(font, options.titleKey and BAR.I18N("ui.scouter.adjust_ui", { default = "Adjust UI" }) or "Adjust UI",
+		window.right - 39 * scale, buttonY, buttonSize, options.fitButtons and 68 * scale)
+	if window.adjusting and options.opacityLabelDrop then
+		local opacityLabel = BAR.I18N("ui.scouter.opacity", { default = "Opacity" })
+		local size = options.fitButtons and math.min(10, 86 / math.max(1, font:GetTextWidth(opacityLabel))) or 10
+		font:Print(opacityLabel, window.left + 8 * scale, window.header - options.opacityLabelDrop * scale, size * scale, "o")
+	end
+	local visibility = window.hidden and "Show" or "Hide"
+	if options.titleKey then
+		visibility = BAR.I18N(window.hidden and "ui.scouter.show" or "ui.scouter.hide", { default = visibility })
+	end
+	paintShellButton(font, visibility,
+		window.right - 110 * scale, buttonY, buttonSize, options.fitButtons and 44 * scale)
+	if not window.hidden and options.drawLabels then options.drawLabels(font) end
+	font:End()
+end
+
+-- Panels supply their content and dimensions. The shell owns chrome, placement, and pointer capture.
+function S.attachWindowShell(widget, window, options)
+	local defaultX, defaultY, defaultOpacity = window.x, window.y, window.opacity
+	local resize, fade = options.resize, options.fade
+
+	local function layout()
+		local width, height = Spring.GetViewGeometry()
+		local scale, w, h, toolbarScale, fontSize = options.measure(width, height)
+		local headerHeight = 24 * toolbarScale
+		local adjustHeight = window.adjusting and options.adjustHeight * toolbarScale or 0
+		local visibleHeight = window.hidden and options.collapseToHeader and headerHeight or h
+		window.scale, window.toolbarScale, window.fontSize = scale, toolbarScale, fontSize
+		if not S.windowShell.place(window, width, height, w, h, visibleHeight, headerHeight + adjustHeight, options.offset) then
+			return false
+		end
+		window.contentTop = window.header - adjustHeight
+		S.windowShell.adjustBounds(window, fade)
+		return true
+	end
+
+	function widget:IsAbove(x, y)
+		return layout() and x >= window.left and x <= window.right and y <= window.top
+			and y >= math.min(window.bottom, window.contentTop)
+	end
+
+	function widget:DrawScreen()
+		if not layout() then return end
+		S.recordWindow(self, window.left, math.min(window.bottom, window.contentTop), window.right, window.top)
+		local scale = window.toolbarScale
+		local draw = WG.FlowUI.Draw
+		local font = options.getFont()
+		S.windowShell.drawFrame(window, draw, options.bodyBehindHeader)
+
+		if window.adjusting then
+			if options.adjustBackground then
+				S.drawPanelBackground(window.left, window.contentTop, window.right, window.header, window.opacity, true)
+			end
+			S.windowShell.drawSliders(window, options.key, window.header - options.fontSliderDrop * scale, fade.knobHeight)
+		end
+
+		if not window.hidden and options.drawControls then options.drawControls(draw) end
+		S.windowShell.drawHeading(window, options, font)
+
+		if not window.hidden and options.drawContent then options.drawContent(self) end
+		font:SetTextColor(1, 1, 1, 1)
+		gl.Color(1, 1, 1, 1)
+		if not window.hidden then
+			if options.scrollbar then S.drawContentScrollbar(window) end
+			if resize then S.drawCornerGrips(window.left, window.bottom, window.right, window.scale) end
+		end
+	end
+
+	function widget:MousePress(x, y, button)
+		if button ~= 1 or not self:IsAbove(x, y) then return false end
+		if y >= window.header then
+			S.windowShell.pressHeader(window, x, y, options.adjustEdge)
+		elseif window.adjusting and y >= window.contentTop then
+			S.windowShell.pressOpacity(window, x, y, fade.hitHeight)
+		elseif not window.hidden then
+			if resize and S.cornerDirection(x, y, window.left, window.bottom, window.right, window.scale) then
+				S.windowShell.beginResize(window, x, y)
+			elseif options.scrollbar then
+				S.pressContentScrollbar(window, x, y)
+			elseif options.pressContent then
+				options.pressContent(x, y)
+			end
+		end
+		return true
+	end
+
+	function widget:MouseMove(x, y)
+		if options.scrollbar and not window.fadeDragging and S.dragContentScrollbar(window, x, y, true) then return true end
+		if window.resize then
+			S.windowShell.move(window, self, x, y, resize.minWidth, resize.minHeight, resize.width, resize.height)
+		else
+			S.windowShell.move(window, self, x, y)
+			if window.fadeDragging and options.scrollbar then return true end
+		end
+	end
+
+	function widget:MouseRelease()
+		S.windowShell.release(window)
+		if options.scrollbar then S.dragContentScrollbar(window, 0, 0, false) end
+	end
+
+	function widget:GetConfigData()
+		return { x = window.x, y = window.y, width = window.width, height = window.height, hidden = window.hidden, opacity = window.opacity }
+	end
+
+	function widget:SetConfigData(data)
+		window.x = tonumber(data.x) or (options.resetPosition and defaultX or window.x)
+		window.y = tonumber(data.y) or (options.resetPosition and defaultY or window.y)
+		if resize then
+			window.width = math.max(resize.minWidth, tonumber(data.width) or resize.width)
+			window.height = math.max(resize.minHeight, tonumber(data.height) or resize.height)
+		end
+		window.hidden = data.hidden == true
+		window.opacity = math.max(0, math.min(1, tonumber(data.opacity) or defaultOpacity))
+	end
+end
+
+
 S.model = (function()
 local model = {}
 local categories = { "army", "eco", "bp", "tech", "defense" }
@@ -835,12 +1107,12 @@ local nextFrame, ended = 0, false
 local visible = true
 local anchorX, anchorY, page = 0.04, 0.88, 1
 local left, bottom, right, top, scale, pageSize = 0, 0, 0, 0, 1, 12
-local dragX, dragY, dragging
+local shell, rosterWindow = S.windowShell, {}
+local headerButtonFallback = { 0.2, 0.24, 0.28, 1 }
 local scaleMultiplier = 1
 local bold = true
 local fontSize = 11
 local windowWidths, windowHeights = {}, {}
-local resize
 local minimumWidth, minimumHeight = 0, 0
 local toggleLeft
 local adjusting, controlsHeight = false, 0
@@ -1452,9 +1724,10 @@ local function layoutGeometry(width, height, uiScale, viewLeft, viewBottom, scre
 	right, bottom = left + panelWidth * scale, top - panelHeight
 	local adjustBottom = adjusting and top - (22 + controlsHeight) * scale - rowLayout.adjustHeight * toolbarFactor * scale or bottom
 	local lowerEdge = math.min(adjustBottom, bottom)
-	local dx, dy = S.minimapOffset(left, lowerEdge, right, top, screenWidth or width, screenHeight or height)
-	if not dx then return false, right - left, top - lowerEdge end
-	left, right, bottom, top = left + dx, right + dx, bottom + dy, top + dy
+	local placedLeft, placedBottom, placedRight, placedTop = shell.avoidMinimap(left, bottom, right, top,
+		screenWidth or width, screenHeight or height, nil, lowerEdge)
+	if not placedLeft then return false, right - left, top - lowerEdge end
+	left, bottom, right, top = placedLeft, placedBottom, placedRight, placedTop
 	if rowLayout.scroll.maximum > 0 then
 		local bar = rowLayout.scroll
 		bar.left, bar.right, bar.bottom, bar.top = left + 20 * scale, right - 20 * scale, bottom + 4 * scale, bottom + 12 * scale
@@ -1471,6 +1744,8 @@ local function layoutGeometry(width, height, uiScale, viewLeft, viewBottom, scre
 
 	rowLayout.toolbarScale = toolbarFactor * scale
 	rowLayout.toolbarBottom = top - (22 + controlsHeight) * scale
+	rosterWindow.left, rosterWindow.bottom, rosterWindow.right, rosterWindow.top = left, bottom, right, top
+	rosterWindow.header, rosterWindow.toolbarScale = rowLayout.toolbarBottom, rowLayout.toolbarScale
 	layoutHeaderSlots()
 	toggleLeft, transparencyY = left + 94 * rowLayout.toolbarScale, rowLayout.toolbarBottom - 14 * rowLayout.toolbarScale
 	verticalY = transparencyY - 24 * rowLayout.toolbarScale
@@ -1961,23 +2236,17 @@ function widget:DrawScreen()
 	if visible then
 		S.recordWindow(self, left, bottom, right, top)
 		local toolbarScale = rowLayout.toolbarScale
-		if not rowLayout.hidden then S.drawPanelBackground(left, bottom, right, top, 1 - transparency) end
-		S.drawPanelBackground(left, rowLayout.toolbarBottom, right, top, 1 - transparency, true)
+		rosterWindow.hidden, rosterWindow.opacity = rowLayout.hidden, 1 - transparency
+		shell.drawBackground(rosterWindow, true)
 		color(0.95, 0.95, 0.95, 1)
 		printControlText("Scouter", left + 8 * toolbarScale, top - 15 * toolbarScale, S.headerTextSize(toolbarScale, 12))
 		local draw = WG.FlowUI and WG.FlowUI.Draw
-		if draw and draw.Button then
-			color(1, 1, 1, 1)
-			draw.Button(right - 76 * toolbarScale, top - 20 * toolbarScale, right - 2 * toolbarScale, top - 2 * toolbarScale)
-		else
-			color(0.2, 0.24, 0.28, 1)
-			gl.Rect(right - 76 * toolbarScale, top - 20 * toolbarScale, right - 2 * toolbarScale, top - 2 * toolbarScale)
-		end
+		if draw and draw.Button then color(1, 1, 1, 1) end
+		shell.drawButton(rosterWindow, draw, true, headerButtonFallback, 20)
 		color(adjusting and 1 or 0.9, adjusting and 0.85 or 0.93, adjusting and 0.4 or 0.96, 1)
 		printControlText("Adjust UI", right - 39 * toolbarScale, top - 15 * toolbarScale, S.headerTextSize(toolbarScale, 10), "oc")
 		color(1, 1, 1, 1)
-		if draw and draw.Button then draw.Button(right - 134 * toolbarScale, top - 20 * toolbarScale, right - 86 * toolbarScale, top - 2 * toolbarScale)
-		else color(0.2, 0.24, 0.28, 1); gl.Rect(right - 134 * toolbarScale, top - 20 * toolbarScale, right - 86 * toolbarScale, top - 2 * toolbarScale) end
+		shell.drawButton(rosterWindow, draw, false, headerButtonFallback, 20)
 		color(1, 1, 1, 1)
 		printControlText(rowLayout.hidden and "Show" or "Hide", right - 110 * toolbarScale, top - 15 * toolbarScale, S.headerTextSize(toolbarScale, 10), "oc")
 		if S.drawToolbarReadouts then S.drawToolbarReadouts(rowLayout.hidden) end
@@ -2167,15 +2436,18 @@ local function handlePanelControls(x, y)
 	elseif overAdjust(x, y) then
 		return true
 	elseif y > top - 22 * toolbarScale then
-		if x >= right - 134 * toolbarScale and x <= right - 86 * toolbarScale then
-			rowLayout.hidden, adjusting = not rowLayout.hidden, false
+		rosterWindow.hidden, rosterWindow.adjusting = rowLayout.hidden, adjusting
+		shell.pressHeader(rosterWindow, x, y, 2)
+		if rosterWindow.hidden ~= rowLayout.hidden then
+			rowLayout.hidden, adjusting = rosterWindow.hidden, rosterWindow.adjusting
 			layout()
-		elseif x >= right - 76 * toolbarScale and x <= right - 2 * toolbarScale then
-			adjusting = not adjusting
+		elseif rosterWindow.adjusting ~= adjusting then
+			adjusting = rosterWindow.adjusting
 			rowLayout.windowControls = false
-			transparencyDragging, dragging = false, false
+			transparencyDragging = false
+			rosterWindow.dragX, rosterWindow.dragY = nil, nil
 			layout()
-		else dragging, dragX, dragY = true, x - left, y - top end
+		end
 	end
 end
 
@@ -2191,10 +2463,9 @@ function widget:MousePress(x, y, button)
 		page = rowLayout.pager.offset + 1; layout(); return true
 	end
 	if not rowLayout.hidden and not overAdjust(x, y) and S.cornerDirection(x, y, left, bottom, right, scale) then
-		local width, height = Spring.GetViewGeometry()
-		anchorX, anchorY = left / width, top / height
 		local key = vertical and "vertical" or "horizontal"
-		resize = S.beginCornerResize(x, y, left, bottom, right, scale, width, windowHeights[key] or (top - bottom) / scale)
+		shell.beginResize(rosterWindow, x, y, windowHeights[key] or (top - bottom) / scale, scale)
+		anchorX, anchorY = rosterWindow.x, rosterWindow.y
 		return true
 	end
 
@@ -2218,6 +2489,7 @@ function widget:MousePress(x, y, button)
 end
 
 function widget:MouseMove(x, y)
+	local resize = rosterWindow.resize
 	if rowLayout.scroll.grab then dragHorizontalBar(x); layout()
 	elseif resize then
 		local width = Spring.GetViewGeometry()
@@ -2241,17 +2513,17 @@ function widget:MouseMove(x, y)
 		page = rowLayout.pager.offset + 1; layout()
 
 	elseif transparencyDragging then setTransparency(x)
-	elseif dragging then
-		local width, height = Spring.GetViewGeometry()
-		anchorX, anchorY = S.snapWindow(self, x - dragX, y - dragY, width, height)
+	elseif rosterWindow.dragX then
+		shell.move(rosterWindow, self, x, y)
+		anchorX, anchorY = rosterWindow.x, rosterWindow.y
 	end
 end
 
 function widget:MouseRelease()
 	rowLayout.scroll.grab = nil
 	if rowLayout.pager then S.dragContentScrollbar(rowLayout.pager, 0, 0, false) end
-	resize = nil
-	dragging, transparencyDragging = false, false
+	shell.release(rosterWindow)
+	transparencyDragging = false
 end
 
 function widget:MouseWheel(up)
@@ -2482,7 +2754,7 @@ local rejoinArea = {}
 local gameStarted = (spGetGameFrame() > 0)
 local isReplay = Spring.IsReplay()
 local RectRound, TexturedRectRound, UiElement, font2
-local dlistRejoinStatic, dlistRejoinGuishader, serverFrame
+local dlistRejoinStatic, serverFrame
 local posY = 0.22
 local width, height
 local currentCatchup = 0
@@ -2512,16 +2784,6 @@ local function deleteStaticDList()
 	end
 end
 
-local function deleteGuiShaderDList()
-	if dlistRejoinGuishader ~= nil then
-		if WG.guishader then
-			WG.guishader.RemoveDlist("rejoinprogress")
-		end
-		gl.DeleteList(dlistRejoinGuishader)
-		dlistRejoinGuishader = nil
-	end
-end
-
 local function RectQuad(px, py, sx, sy, offset)
 	gl.TexCoord(offset, 1 - offset)
 	gl.Vertex(px, py, 0)
@@ -2538,15 +2800,6 @@ end
 
 local function buildStaticRejoin()
 	local area = rejoinArea
-
-	if not dlistRejoinGuishader then
-		dlistRejoinGuishader = gl.CreateList(function()
-			RectRound(area[1], area[2], area[3], area[4], 5.5 * widgetScale, 0, 0, 1, 1)
-		end)
-		if WG.guishader then
-			WG.guishader.InsertDlist(dlistRejoinGuishader, "rejoinprogress")
-		end
-	end
 
 	deleteStaticDList()
 	dlistRejoinStatic = gl.CreateList(function()
@@ -2782,7 +3035,6 @@ function widget:Update(dt)
 			elseif showRejoinUI then
 				showRejoinUI = false
 				deleteStaticDList()
-				deleteGuiShaderDList()
 			end
 		end
 	end
@@ -2822,15 +3074,11 @@ function widget:ViewResize()
 		(catchupTop - mathFloor(height * 0.5)) + mathFloor(height * 0.5),
 	}
 	self.minimapRevision = S.minimap.revision
-	local dx, dy = S.minimapOffset(rejoinArea[1], rejoinArea[2], rejoinArea[3], rejoinArea[4], vsx, vsy)
-	self.minimapBlocked = not dx
-	if dx then
-		rejoinArea[1], rejoinArea[3] = rejoinArea[1] + dx, rejoinArea[3] + dx
-		rejoinArea[2], rejoinArea[4] = rejoinArea[2] + dy, rejoinArea[4] + dy
-	end
+	local left, bottom, right, top = S.windowShell.avoidMinimap(rejoinArea[1], rejoinArea[2], rejoinArea[3], rejoinArea[4], vsx, vsy)
+	self.minimapBlocked = not left
+	if left then rejoinArea[1], rejoinArea[2], rejoinArea[3], rejoinArea[4] = left, bottom, right, top end
 	updateGeometry()
 	deleteStaticDList()
-	deleteGuiShaderDList()
 
 	if showRejoinUI and serverFrame then
 		buildStaticRejoin()
@@ -2867,20 +3115,18 @@ end
 
 function widget:Shutdown()
 	deleteStaticDList()
-	deleteGuiShaderDList()
 	WG.rejoin = nil
 end
 
 return widget
 end
 
-S.privateGlobals.music = { "__spectator_music_GadgetPlayMusicTrack", "__spectator_music_PlayNewTrack", "__spectator_music_appliedSpectatorThresholds", "__spectator_music_gameOverState", "__spectator_music_guishaderList", "__spectator_music_interludeTracks", "__spectator_music_prevMouseover", "__spectator_music_raptorTracks", "__spectator_music_scavTracks", "__spectator_music_showTrackname", "__spectator_music_uiBgTex", "__spectator_music_uiTex", "__spectator_music_victoryConditionAllyID" }
+S.privateGlobals.music = { "__spectator_music_GadgetPlayMusicTrack", "__spectator_music_PlayNewTrack", "__spectator_music_appliedSpectatorThresholds", "__spectator_music_gameOverState", "__spectator_music_interludeTracks", "__spectator_music_prevMouseover", "__spectator_music_raptorTracks", "__spectator_music_scavTracks", "__spectator_music_showTrackname", "__spectator_music_uiBgTex", "__spectator_music_uiTex", "__spectator_music_victoryConditionAllyID" }
 S.clearGlobals.music = function()
 	__spectator_music_GadgetPlayMusicTrack = nil
 	__spectator_music_PlayNewTrack = nil
 	__spectator_music_appliedSpectatorThresholds = nil
 	__spectator_music_gameOverState = nil
-	__spectator_music_guishaderList = nil
 	__spectator_music_interludeTracks = nil
 	__spectator_music_prevMouseover = nil
 	__spectator_music_raptorTracks = nil
@@ -3409,7 +3655,6 @@ local widgetHeight = 22
 local top, left, bottom, right = 0, 0, 0, 0
 local borderPadding = bgpadding
 local updateDrawing = false
-local guishaderWasActive = false
 
 local vsx, vsy = spGetViewGeometry()
 local ui_opacity = Spring.GetConfigFloat("ui_opacity", 0.7)
@@ -3939,17 +4184,11 @@ function widget:Shutdown()
 	widget._handler:DeregisterGlobal("GadgetPlayMusicTrack")
 	Spring.SetConfigInt("music", (playing and 1 or 0))
 
-	if WG.guishader then
-		WG.guishader.RemoveDlist("music")
-	end
 	if WG.tooltip ~= nil then
 		WG.tooltip.RemoveTooltip("music")
 	end
 	for i = 1, #drawlist do
 		glDeleteList(drawlist[i])
-	end
-	if __spectator_music_guishaderList then
-		glDeleteList(__spectator_music_guishaderList)
 	end
 	if __spectator_music_uiBgTex then
 		gl.DeleteTexture(__spectator_music_uiBgTex)
@@ -4583,6 +4822,7 @@ end
 --end
 
 local musicWindow = {}
+local musicShell = S.windowShell
 local nativeMusic = { initialize = widget.Initialize, press = widget.MousePress,
 	move = widget.MouseMove, release = widget.MouseRelease, get = widget.GetConfigData, set = widget.SetConfigData,
 	shutdown = widget.Shutdown }
@@ -4600,13 +4840,11 @@ updatePosition = function()
 	local h = math.min(height, (musicWindow.height or 26) * scale)
 	local size = S.scaledFontSize(w / scale, h / scale, 280, 26, 11)
 	scale = math.min(scale * size / 11, w / 210, h / 22)
-	local x = math.max(0, math.min(musicWindow.x * width, width - w))
-	local y = math.max(h, math.min(musicWindow.y * height, height))
-	local dx, dy = S.minimapOffset(x, y - h, x + w, y, width, height)
-	if not dx then return false end
-	x, y = x + dx, y + dy
-	local changed = left ~= x or right ~= x + w or top ~= y or bottom ~= y - h or widgetScale ~= scale
-	left, right, top, bottom, widgetScale = x, x + w, y, y - h, scale
+	musicWindow.scale, musicWindow.toolbarScale = scale, scale
+	if not musicShell.place(musicWindow, width, height, w, h, h, 0) then return false end
+	local changed = left ~= musicWindow.left or right ~= musicWindow.right or top ~= musicWindow.top
+		or bottom ~= musicWindow.bottom or widgetScale ~= scale
+	left, right, top, bottom, widgetScale = musicWindow.left, musicWindow.right, musicWindow.top, musicWindow.bottom, scale
 	if changed then updateDrawing = true end
 	return true
 end
@@ -4649,39 +4887,35 @@ end
 function widget:MousePress(x, y, button)
 	if not self:IsAbove(x, y) then return false end
 	if button == 1 and S.cornerDirection(x, y, left, bottom, right, widgetScale) then
-		local width, height = Spring.GetViewGeometry()
+		local width = Spring.GetViewGeometry()
 		local baseScale = math.min(Spring.GetConfigFloat("ui_scale", 1), width / 240)
-		musicWindow.resize = S.beginCornerResize(x, y, left, bottom, right, baseScale, width, (top - bottom) / baseScale)
-		musicWindow.x, musicWindow.y = left / width, top / height
+		musicShell.beginResize(musicWindow, x, y, (top - bottom) / baseScale, baseScale)
 		return true
 	end
 	if updateDrawing then layoutMusicControls(); updateDrawing = false end
 	if button == 3 or (button == 1 and (x <= left + 12 * widgetScale or x >= buttons.volume[3] + 4 * widgetScale)) then
-		musicWindow.dragX, musicWindow.dragY = x - left, y - top
+		musicShell.beginDrag(musicWindow, x, y)
 		return true
 	end
 	return nativeMusic.press(self, x, y, button)
 end
 
 function widget:MouseMove(x, y)
-	if musicWindow.resize then
-		local start = musicWindow.resize
-		local width = Spring.GetViewGeometry()
-		musicWindow.width, musicWindow.height = S.cornerResize(start, x, y, 210, 22, 280, 26, 11)
-		musicWindow.x = S.cornerAnchor(start, musicWindow.width, width)
+	if musicWindow.resize or musicWindow.dragX then
+		local resizing = musicWindow.resize ~= nil
+		musicShell.move(musicWindow, self, x, y, 210, 22, 280, 26)
 		updatePosition()
-		return true
+		if resizing then return true end
+	else
+		return nativeMusic.move(self, x, y)
 	end
-	if musicWindow.dragX then
-		local width, height = Spring.GetViewGeometry()
-		musicWindow.x, musicWindow.y = S.snapWindow(self, x - musicWindow.dragX, y - musicWindow.dragY, width, height)
-		updatePosition()
-	else return nativeMusic.move(self, x, y) end
 end
 
 function widget:MouseRelease(x, y, button)
-	if musicWindow.resize then musicWindow.resize = nil; return true end
-	if musicWindow.dragX then musicWindow.dragX, musicWindow.dragY = nil, nil; return true end
+	if musicWindow.resize or musicWindow.dragX then
+		musicShell.release(musicWindow)
+		return true
+	end
 	return nativeMusic.release(self, x, y, button)
 end
 
@@ -4808,9 +5042,8 @@ for i = 1, #teamList do
 	end
 end
 
-local font, font2, lockPlayerID, prevLockPlayerID, toggleButton, toggleButton2, toggleButton3, backgroundGuishader, showBackgroundGuishader, scheduledSpecFullView, desiredLosmode
+local font, font2, lockPlayerID, prevLockPlayerID, toggleButton, toggleButton2, toggleButton3, scheduledSpecFullView, desiredLosmode
 local RectRound, elementCorner, bgpadding
-local guishaderWasActive = false
 
 local anonymousMode = Spring.GetModOptions().teamcolors_anonymous_mode
 local anonymousTeamColor = {
@@ -5105,7 +5338,7 @@ function widget:Update(dt)
 		end
 	end
 
-	-- throttle position updates and guishader check
+	-- Throttle position updates.
 	posCheckTimer = posCheckTimer + dt
 	if posCheckTimer > 0.05 then
 		posCheckTimer = 0
@@ -5116,14 +5349,6 @@ function widget:Update(dt)
 			__spectator_camera_updateDrawing = true
 		end
 		updatePosition()
-
-		-- detect guishader toggle: force refresh when it comes back on
-		local guishaderActive = WG.guishader ~= nil
-		if guishaderActive and not guishaderWasActive then
-			showBackgroundGuishader = nil
-			__spectator_camera_updateDrawing = true
-		end
-		guishaderWasActive = guishaderActive
 	end
 
 	-- non-spectator early exit: no buttons or tracking logic needed
@@ -5515,12 +5740,6 @@ function widget:ViewResize()
 	end
 	drawlistsCountdown = {}
 	drawlistsPlayername = {}
-	if WG.guishader and backgroundGuishader then
-		if backgroundGuishader then
-			backgroundGuishader = gl.DeleteList(backgroundGuishader)
-		end
-		showBackgroundGuishader = nil
-	end
 	for i = 1, #drawlist do
 		drawlist[i] = gl.DeleteList(drawlist[i])
 	end
@@ -5544,9 +5763,6 @@ function widget:Shutdown()
 	end
 	drawlistsCountdown = {}
 	drawlistsPlayername = {}
-	if WG.guishader then
-		WG.guishader.DeleteDlist("playertv")
-	end
 	for i = 1, #drawlist do
 		gl.DeleteList(drawlist[i])
 	end
@@ -9088,6 +9304,9 @@ end
 
 local unitWindow = { hidden = false, fontSize = 11, bold = true, opacity = Spring.GetConfigFloat("ui_opacity", 0.7) }
 local windowAPI = unitWindowAPI or {}
+local shell = S.windowShell
+local header = { titleDrop = 17, buttonDrop = 16 }
+local fade = { left = 66, width = 80, drop = 14 }
 local nativeInfo = { initialize = widget.Initialize, press = widget.MousePress,
 	release = widget.MouseRelease, get = widget.GetConfigData, set = widget.SetConfigData, shutdown = widget.Shutdown, resize = widget.ViewResize }
 
@@ -9128,21 +9347,16 @@ local function layoutUnitWindow()
 		y = ((player and player[3] or menu and menu[2] or screenHeight) - 4 * unitWindow.scale) / screenHeight
 		if unitWindow.ready then unitWindow.x, unitWindow.y = x, y end
 	end
-	unitWindow.left = math.max(0, math.min(x * screenWidth, screenWidth - w))
-	unitWindow.top = math.max(h + 24 * unitWindow.toolbarScale, math.min(y * screenHeight, screenHeight))
-	unitWindow.right = unitWindow.left + w
-	unitWindow.bottom = unitWindow.top - (unitWindow.hidden and 24 * unitWindow.toolbarScale or 24 * unitWindow.toolbarScale + h)
+	local headerHeight = 24 * unitWindow.toolbarScale
+	local fullHeight = h + headerHeight
+	local visibleHeight = unitWindow.hidden and headerHeight or fullHeight
 	unitWindow.adjustScale = math.min(unitWindow.toolbarScale, w / 248)
-	unitWindow.controlsTop = unitWindow.top - 24 * unitWindow.toolbarScale
-	unitWindow.controlsBottom = unitWindow.controlsTop - 52 * unitWindow.adjustScale
-	local dx, dy = S.minimapOffset(unitWindow.left,
-		unitWindow.adjusting and math.min(unitWindow.controlsBottom, unitWindow.bottom) or unitWindow.bottom,
-		unitWindow.right, unitWindow.top, screenWidth, screenHeight)
-	if not dx then return end
-	unitWindow.left, unitWindow.right = unitWindow.left + dx, unitWindow.right + dx
-	unitWindow.top, unitWindow.bottom = unitWindow.top + dy, unitWindow.bottom + dy
-	unitWindow.controlsTop, unitWindow.controlsBottom = unitWindow.controlsTop + dy, unitWindow.controlsBottom + dy
-	unitWindow.fadeLeft, unitWindow.fadeRight = unitWindow.left + 66 * unitWindow.adjustScale, unitWindow.left + 146 * unitWindow.adjustScale
+	local adjustHeight = 52 * unitWindow.adjustScale
+	local avoidanceHeight = unitWindow.adjusting and headerHeight + adjustHeight or 0
+	if not shell.place(unitWindow, screenWidth, screenHeight, w, fullHeight, visibleHeight, avoidanceHeight, nil, x, y) then return end
+	unitWindow.controlsTop = unitWindow.header
+	unitWindow.controlsBottom = unitWindow.header - adjustHeight
+	shell.adjustBounds(unitWindow, fade, unitWindow.adjustScale)
 
 	return { unitWindow.top, unitWindow.left, unitWindow.bottom, unitWindow.right, unitWindow.scale }
 end
@@ -9180,20 +9394,16 @@ local function drawUnitAdjust(label)
 		S.drawFontSlider("info", unitWindow.left, unitWindow.controlsBottom + 12 * scale, scale, unitWindow.fontSize)
 		label("Opacity", unitWindow.left + 8 * scale, unitWindow.controlsTop - 18 * scale, 10 * scale / unitWindow.toolbarScale)
 		label(unitWindow.bold and "Bold On" or "Bold Off", unitWindow.left + 202 * scale, unitWindow.controlsTop - 18 * scale, 10 * scale / unitWindow.toolbarScale, "oc")
-		local y = unitWindow.controlsTop - 14 * scale
-		gl.Color(0.4, 0.42, 0.44, 1); gl.Rect(unitWindow.fadeLeft, y - scale, unitWindow.fadeRight, y + scale)
-		local knob = unitWindow.fadeLeft + (unitWindow.fadeRight - unitWindow.fadeLeft) * unitWindow.opacity
-		gl.Color(0.8, 0.82, 0.84, 1); gl.Rect(knob - 2 * scale, y - 4 * scale, knob + 2 * scale, y + 4 * scale)
+		shell.drawOpacity(unitWindow, scale, 4)
 	end
 	gl.Color(1, 1, 1, 1)
 end
 
 function windowAPI.drawFrame(headerOnly)
 	local scale = unitWindow.toolbarScale
-	local left, right, top = unitWindow.left, unitWindow.right, unitWindow.top
+	local left, right = unitWindow.left, unitWindow.right
 	local divider = unitWindow.controlsTop
-	if not headerOnly then S.drawPanelBackground(left, unitWindow.bottom, right, divider, unitWindow.opacity) end
-	S.drawPanelBackground(left, divider, right, top, unitWindow.opacity, true)
+	shell.drawBackground(unitWindow, false, headerOnly)
 	if not headerOnly and unitWindow.opacity > 0 then
 		gl.Color(0.65, 0.7, 0.76, 0.28 * unitWindow.opacity)
 		gl.Rect(left + 8 * scale, divider, right - 8 * scale, divider + scale)
@@ -9201,12 +9411,22 @@ function windowAPI.drawFrame(headerOnly)
 	gl.Color(1, 1, 1, 1)
 end
 
+function header.drawTitle(labelFont, x, y, scale)
+	local title = BAR.I18N("ui.scouter.unit_details", { default = "Unit details" })
+	if displayMode == "selection" and SelectedUnitsCount > 0 then
+		title = BAR.I18N("ui.info.selectedunits", { default = "Selected units" }) .. " (" .. SelectedUnitsCount .. ")"
+	end
+	local titleWidth = (unitWindow.right - unitWindow.left) / scale - 140
+	local size = math.min(S.headerTextSize(scale, 12), titleWidth / math.max(1, labelFont:GetTextWidth(title)))
+	labelFont:Print(title, x, y, size * scale, "o")
+end
+
 function widget:DrawScreen()
 	if not layoutUnitWindow() then return end
 	S.recordWindow(self, unitWindow.left, unitWindow.bottom, unitWindow.right, unitWindow.top)
 	if unitWindow.hidden or not self:DrawUnitContent() then windowAPI.drawFrame(true) end
 	local scale, draw = unitWindow.toolbarScale, WG.FlowUI.Draw
-	if draw.Button then draw.Button(unitWindow.right - 134 * scale, unitWindow.top - 22 * scale, unitWindow.right - 86 * scale, unitWindow.top - 2 * scale) end
+	shell.drawButton(unitWindow, draw, false)
 	if not unitWindow.hidden then
 		gl.Color(0.75, 0.77, 0.8, 1)
 		S.drawCornerGrips(unitWindow.left, unitWindow.bottom, unitWindow.right, scale)
@@ -9216,16 +9436,8 @@ function widget:DrawScreen()
 		gl.Color(1, 1, 1, 1); labelFont:Begin(); labelFont:SetTextColor(1, 1, 1, 1); labelFont:SetOutlineColor(0, 0, 0, 1)
 		labelFont:Print(value, x, y, size * scale, options or "o"); labelFont:End(); labelFont:SetTextColor(1, 1, 1, 1)
 	end
-	if draw.Button then draw.Button(unitWindow.right - 76 * scale, unitWindow.top - 22 * scale, unitWindow.right - 2 * scale, unitWindow.top - 2 * scale) end
-	local title = BAR.I18N("ui.scouter.unit_details", { default = "Unit details" })
-	if displayMode == "selection" and SelectedUnitsCount > 0 then
-		title = BAR.I18N("ui.info.selectedunits", { default = "Selected units" }) .. " (" .. SelectedUnitsCount .. ")"
-	end
-	local titleWidth = (unitWindow.right - unitWindow.left) / scale - 140
-	local titleSize = math.min(S.headerTextSize(scale, 12), titleWidth / math.max(1, labelFont:GetTextWidth(title)))
-	label(title, unitWindow.left + 8 * scale, unitWindow.top - 17 * scale, titleSize)
-	label("Adjust UI", unitWindow.right - 39 * scale, unitWindow.top - 16 * scale, S.headerTextSize(scale, 10), "oc")
-	label(unitWindow.hidden and "Show" or "Hide", unitWindow.right - 110 * scale, unitWindow.top - 16 * scale, S.headerTextSize(scale, 10), "oc")
+	shell.drawButton(unitWindow, draw, true)
+	shell.drawHeading(unitWindow, header, labelFont)
 	drawUnitAdjust(label)
 end
 
@@ -9238,7 +9450,7 @@ end
 function widget:GetTooltip(x, y)
 	if overUnitAdjust(x, y) then return "Adjust selected-unit opacity and bold" end
 	if not unitWindow.hidden and S.cornerDirection(x, y, unitWindow.left, unitWindow.bottom, unitWindow.right, unitWindow.scale) then return "Drag to resize selected-unit details" end
-	if y >= unitWindow.top - 24 * unitWindow.toolbarScale then
+	if y >= unitWindow.header then
 		if x >= unitWindow.right - 76 * unitWindow.toolbarScale and x <= unitWindow.right - 2 * unitWindow.toolbarScale then return "Open/close selected-unit UI adjustments" end
 		if x >= unitWindow.right - 134 * unitWindow.toolbarScale and x <= unitWindow.right - 86 * unitWindow.toolbarScale then return unitWindow.hidden and "Show selected-unit details" or "Hide selected-unit details" end
 		return "Drag to move selected-unit details"
@@ -9254,58 +9466,40 @@ function widget:MousePress(x, y, button)
 		if button == 1 then
 			if x >= unitWindow.left + 162 * unitWindow.adjustScale and x <= unitWindow.left + 242 * unitWindow.adjustScale then
 				unitWindow.bold = not unitWindow.bold; refreshUnitCard(self)
-			elseif x >= unitWindow.fadeLeft - 4 * unitWindow.adjustScale and x <= unitWindow.fadeRight + 4 * unitWindow.adjustScale then
-				unitWindow.fadeDragging = true
-				unitWindow.opacity = math.max(0, math.min(1, (x - unitWindow.fadeLeft) / (unitWindow.fadeRight - unitWindow.fadeLeft)))
+			elseif shell.pressOpacity(unitWindow, x, y, nil, unitWindow.adjustScale) then
 				refreshUnitCard(self)
 			end
 		end
 		unitWindow.headerPressed = true
 		return true
 	end
-	if y >= unitWindow.top - 24 * unitWindow.toolbarScale then
+	if y >= unitWindow.header then
 		unitWindow.headerPressed = true
-		if button == 1 then
-			if x >= unitWindow.right - 134 * unitWindow.toolbarScale and x <= unitWindow.right - 86 * unitWindow.toolbarScale then
-				unitWindow.hidden = not unitWindow.hidden
-				unitWindow.adjusting = false
-			elseif x >= unitWindow.right - 76 * unitWindow.toolbarScale and x <= unitWindow.right - 2 * unitWindow.toolbarScale then
-				unitWindow.adjusting = not unitWindow.adjusting
-			else unitWindow.dragX, unitWindow.dragY = x - unitWindow.left, y - unitWindow.top end
-		end
+		if button == 1 then shell.pressHeader(unitWindow, x, y, 2) end
 		return true
 	end
 	if button == 1 and not unitWindow.hidden and S.cornerDirection(x, y, unitWindow.left, unitWindow.bottom, unitWindow.right, unitWindow.scale) then
 		unitWindow.headerPressed = true
-		local w, h = Spring.GetViewGeometry()
-		unitWindow.resize = S.beginCornerResize(x, y, unitWindow.left, unitWindow.bottom, unitWindow.right, unitWindow.scale, w, height * vsy / unitWindow.scale)
-		unitWindow.x, unitWindow.y = unitWindow.left / w, unitWindow.top / h
+		shell.beginResize(unitWindow, x, y, height * vsy / unitWindow.scale)
 		return true
 	end
 	return nativeInfo.press(self, x, y, button)
 end
 
 function widget:MouseMove(x, y)
-	if unitWindow.fadeDragging then
-		unitWindow.opacity = math.max(0, math.min(1, (x - unitWindow.fadeLeft) / (unitWindow.fadeRight - unitWindow.fadeLeft)))
-		refreshUnitCard(self)
-	elseif unitWindow.resize then
-		local w = Spring.GetViewGeometry()
-		unitWindow.width, unitWindow.height = S.cornerResize(unitWindow.resize, x, y,
-			unitWindow.minimumWidth, unitWindow.minimumHeight, 320, 160, 11)
-		unitWindow.x = S.cornerAnchor(unitWindow.resize, unitWindow.width, w)
+	if unitWindow.fadeDragging or unitWindow.resize then
+		shell.move(unitWindow, self, x, y, unitWindow.minimumWidth, unitWindow.minimumHeight, 320, 160)
 		refreshUnitCard(self)
 	elseif unitWindow.dragX then
-		local w, h = Spring.GetViewGeometry()
-		unitWindow.x, unitWindow.y = S.snapWindow(self, x - unitWindow.dragX, y - unitWindow.dragY, w, h)
+		shell.move(unitWindow, self, x, y)
 		layoutUnitWindow()
 	end
 end
 
 function widget:MouseRelease(x, y, button)
-	unitWindow.fadeDragging, unitWindow.resize = nil, nil
+	shell.release(unitWindow)
 	if unitWindow.headerPressed then
-		unitWindow.headerPressed, unitWindow.dragX, unitWindow.dragY = nil, nil, nil
+		unitWindow.headerPressed = nil
 		return true
 	end
 	return nativeInfo.release(self, x, y, button)
@@ -9394,7 +9588,7 @@ function widget:GetInfo()
 end
 
 -- Forward declarations to avoid upvalue limit (200 max per function)
-local drawGameTime, drawConsoleLine, drawChatLine, drawChatInputCursor, drawChatInput, drawUi, drawTextInput
+local drawChatInputCursor, drawChatInput, drawTextInput
 
 -- Localized functions for performance
 local mathFloor = math.floor
@@ -10461,7 +10655,6 @@ local config = {
 	maxLinesScrollFull = 16,
 	maxLinesScrollChatInput = 9,
 	lineHeightMult = 1.36,
-	lineTTL = 40,
 	consoleLineCleanupTarget = BAR.Utilities.IsDevMode() and 1200 or 400,
 	orgLineCleanupTarget = BAR.Utilities.IsDevMode() and 1400 or 600,
 	backgroundOpacity = 0.25,
@@ -10512,8 +10705,7 @@ local consoleLineHeight = mathFloor(usedConsoleFontSize * config.lineHeightMult)
 local orgLineCleanupTarget, maxTextInputChars = config.orgLineCleanupTarget, config.maxTextInputChars
 local allowMultiAutocomplete, allowMultiAutocompleteMax, maxLinesScrollFull =
 	config.allowMultiAutocomplete, config.allowMultiAutocompleteMax, config.maxLinesScrollFull
-local lineTTL, consoleLineCleanupTarget, soundErrorsLimit =
-	config.lineTTL, config.consoleLineCleanupTarget, config.soundErrorsLimit
+local consoleLineCleanupTarget, soundErrorsLimit = config.consoleLineCleanupTarget, config.soundErrorsLimit
 local maxLinesScrollChatInput = config.maxLinesScrollChatInput
 local maxLinesScroll = config.maxLinesScroll
 local scrollingPosY = config.scrollingPosY
@@ -10545,23 +10737,11 @@ local state = {
 	currentConsoleLine = 0,
 	gadgetPaused = false,
 	historyMode = false,
-	prevCurrentConsoleLine = -1,
-	prevCurrentChatLine = -1,
-	prevHistoryMode = false,
-	displayedChatLines = 0,
 	lastMapmarkCoords = nil,
 	lastUnitShare = nil,
 	lastLineUnitShare = nil,
-	-- chat/console lines are drawn into a texture (uiTex) and only redrawn when what they show changes
+	-- Rebuild the visible chat rows when the source or layout changes.
 	uiDirty = true, ---@type boolean
-	uiShown = false, ---@type boolean
-	uiExpiry = math.huge,
-	uiBuildTime = 0.0,
-	uiTextLeft = math.huge,
-	uiTextRight = 0.0,
-	gameFrameHappened = false,
-	deferredDrawWork = false,
-	skipOptionalDrawWork = false,
 	myName = Spring.GetPlayerInfo(Spring.GetLocalPlayerID(), false),
 	mySpec = spGetSpectatingState(),
 	myTeamID = spGetMyTeamID(),
@@ -10719,11 +10899,8 @@ local inputMode, inputHistory, autocompleteWords, prevAutocompleteLetters = nil,
 local scrolling, playSound, sndChatFile, sndChatFileVolume =
 	false, config.playSound, config.sndChatFile, config.sndChatFileVolume
 local myName, mySpec = state.myName, state.mySpec
-local displayedChatLines = state.displayedChatLines
 local currentChatLine, currentConsoleLine = state.currentChatLine, state.currentConsoleLine
 local historyMode = state.historyMode
-local prevCurrentChatLine, prevCurrentConsoleLine, prevHistoryMode =
-	state.prevCurrentChatLine, state.prevCurrentConsoleLine, state.prevHistoryMode
 local gameOver = state.gameOver
 local prevGameID, prevOrgLines = state.prevGameID, state.prevOrgLines
 local ignoredAccounts = state.ignoredAccounts
@@ -10738,8 +10915,7 @@ local anonymousTeamColor = {
 }
 
 -- Keep only essential locals for GL/Spring/strings (heavily used in loops)
-local glPopMatrix, glPushMatrix, glDeleteList, glCreateList, glCallList, glTranslate, glColor =
-	gl.PopMatrix, gl.PushMatrix, gl.DeleteList, gl.CreateList, gl.CallList, gl.Translate, gl.Color
+local glDeleteList, glCreateList, glCallList, glColor = gl.DeleteList, gl.CreateList, gl.CallList, gl.Color
 local string_lines, schar, slen, ssub, sfind = string.lines, string.char, string.len, string.sub, string.find
 local math_isInRect, floor, clock = math.isInRect, mathFloor, os.clock
 local spGetTeamColor, spGetPlayerInfo, spPlaySoundFile = Spring.GetTeamColor, Spring.GetPlayerInfo, Spring.PlaySoundFile
@@ -11442,12 +11618,6 @@ local function cancelChatInput()
 	state.autocompleteInfoText = nil
 	state.autocompleteDisplayPrefix = nil
 	autocompleteWords = {}
-	state.clearChatInputGuishader()
-	if WG.guishader then
-		WG.guishader.RemoveRect("chatinputautocomplete")
-		WG.guishader.RemoveRect("chatinputinfo")
-		WG.guishader.RemoveRect("chatinputemojipicker")
-	end
 	Spring.SDLStopTextInput()
 	widget._handler:DisownText(); state.scouterOwnsText = nil -- non handler = true: widget._handler:DisownText()
 	state.uiDirty = true
@@ -11733,33 +11903,6 @@ function state.closeEmojiPicker()
 	state.emojiPickerRect = nil
 	state.emojiPickerPressFromButton = false
 	state.emojiPickerOpenBeforePress = false
-	if WG.guishader then
-		WG.guishader.RemoveRect("chatinputemojipicker")
-	end
-end
-
-function state.clearChatInputGuishader()
-	if WG.guishader then
-		WG.guishader.RemoveDlist("chatinput")
-	end
-	if state.chatInputGuishaderDlist then
-		state.chatInputGuishaderDlist = glDeleteList(state.chatInputGuishaderDlist)
-	end
-end
-
-function state.updateChatInputGuishader(left, bottom, right, top)
-	if not WG.guishader then
-		if state.chatInputGuishaderDlist then
-			state.chatInputGuishaderDlist = glDeleteList(state.chatInputGuishaderDlist)
-		end
-		return
-	end
-	state.chatInputGuishaderDlist = glDeleteList(state.chatInputGuishaderDlist)
-	state.chatInputGuishaderDlist = glCreateList(function()
-		__spectator_chat_RectRound(left, bottom, right, top, __spectator_chat_elementCorner)
-	end)
-	WG.guishader.RemoveDlist("chatinput")
-	WG.guishader.InsertDlist(state.chatInputGuishaderDlist, "chatinput", nil, widget)
 end
 
 function state.drawEmojiPickerButton(rect, iconSize)
@@ -11792,9 +11935,6 @@ end
 function state.drawEmojiPickerGrid(inputAlpha, inputFontSize)
 	if not state.emojiPickerOpen or not state.emojiButtonRect then
 		state.emojiPickerRect = nil
-		if WG.guishader then
-			WG.guishader.RemoveRect("chatinputemojipicker")
-		end
 		return
 	end
 
@@ -11814,7 +11954,6 @@ function state.drawEmojiPickerGrid(inputAlpha, inputFontSize)
 	local dx, dy = S.minimapPopupOffset(pickerLeft, pickerBottom, pickerRight, pickerTop, vsx, vsy)
 	if not dx then
 		state.emojiPickerRect = nil
-		if WG.guishader then WG.guishader.RemoveRect("chatinputemojipicker") end
 		return
 	end
 	pickerLeft, pickerRight = pickerLeft + dx, pickerRight + dx
@@ -11825,9 +11964,6 @@ function state.drawEmojiPickerGrid(inputAlpha, inputFontSize)
 	state.emojiPickerPadding = pickerPadding
 	glColor(0, 0, 0, inputAlpha * 1.12)
 	__spectator_chat_RectRound(pickerLeft, pickerBottom, pickerRight, pickerTop, __spectator_chat_elementCorner * 0.7, 0, 0, 1, 1)
-	if WG.guishader then
-		WG.guishader.InsertRect(pickerLeft, pickerBottom, pickerRight, pickerTop, "chatinputemojipicker", widget)
-	end
 	for i = 1, #emojiAutocompleteAliases do
 		local col = (i - 1) % pickerColumns
 		local row = math.floor((i - 1) / pickerColumns)
@@ -12415,217 +12551,8 @@ function widget:UnitTaken(unitID, _, oldTeamID, newTeamID)
 	__spectator_chat_lastUnitShare[key].frame = spGetGameFrame()
 end
 
-drawGameTime = function(gameFrame)
-	local minutes = floor((gameFrame / 30 / 60))
-	local seconds = floor((gameFrame - ((minutes * 60) * 30)) / 30)
-	if seconds == 0 then
-		seconds = "00"
-	elseif seconds < 10 then
-		seconds = "0" .. seconds
-	end
-	local offset = 0
-	if minutes >= 100 then
-		offset = (usedFontSize * 0.2 * __spectator_chat_widgetScale)
-	end
-	__spectator_chat_font3:Begin(true)
-	__spectator_chat_font3:SetOutlineColor(0, 0, 0, 1)
-	__spectator_chat_font3:Print(
-		"\255\200\200\200" .. minutes .. ":" .. seconds,
-		__spectator_chat_maxTimeWidth + offset,
-		usedFontSize * 0.3,
-		usedFontSize * 0.82,
-		"ro"
-	)
-	__spectator_chat_font3:End()
-end
-
--- right edge of text printed at x, to spot lines wider than the chat texture
-function state.textRight(usedFont, text, x, fontSize, richText)
-	if richText then
-		return x + ChatEmoji.GetRichTextWidth(text, fontSize, usedFont)
-	end
-	return x + usedFont:GetTextWidth(text) * fontSize
-end
-
-drawConsoleLine = function(i)
-	if consoleLines[i].richText then
-		ChatEmoji.DrawRichText(
-			font,
-			consoleLines[i].text,
-			0,
-			usedFontSize * 0.3,
-			usedConsoleFontSize,
-			"o",
-			{ 0, 0, 0, 1 }
-		)
-	else
-		font:Begin(true)
-		font:SetOutlineColor(0, 0, 0, 1)
-		font:Print(consoleLines[i].text, 0, usedFontSize * 0.3, usedConsoleFontSize, "o")
-		font:End()
-	end
-	return state.textRight(font, consoleLines[i].text, 0, usedConsoleFontSize, consoleLines[i].richText)
-end
-
--- returns the right and left edge of what it drew
-drawChatLine = function(i)
-	local fontHeightOffset = usedFontSize * 0.3
-	local textPosX = maxPlayernameWidth + lineSpaceWidth
-	local left = 0.0
-	if chatLines[i].gameFrame then
-		if chatLines[i].lineType == LineTypes.Mapmark then
-			__spectator_chat_font2:Begin(true)
-			if chatLines[i].textOutline then
-				__spectator_chat_font2:SetOutlineColor(1, 1, 1, 1)
-			else
-				__spectator_chat_font2:SetOutlineColor(0, 0, 0, 1)
-			end
-			__spectator_chat_font2:Print(
-				chatLines[i].playerNameText,
-				maxPlayernameWidth,
-				fontHeightOffset * 1.06,
-				usedFontSize * 1.03,
-				"or"
-			)
-			__spectator_chat_font2:End()
-			font:Begin(true)
-			font:SetOutlineColor(0, 0, 0, 1)
-			font:Print(
-				pointSeparator,
-				maxPlayernameWidth + (lineSpaceWidth / 2),
-				fontHeightOffset * 0.07,
-				usedFontSize,
-				"oc"
-			)
-			font:End()
-		elseif chatLines[i].lineType == LineTypes.System then -- sharing resources, taken player
-			__spectator_chat_font3:Begin(true)
-			if chatLines[i].textOutline then
-				__spectator_chat_font3:SetOutlineColor(1, 1, 1, 1)
-			else
-				__spectator_chat_font3:SetOutlineColor(0, 0, 0, 1)
-			end
-			__spectator_chat_font3:Print(
-				chatLines[i].playerNameText,
-				maxPlayernameWidth,
-				fontHeightOffset * 1.2,
-				usedFontSize * 0.9,
-				"or"
-			)
-			__spectator_chat_font3:End()
-		else
-			__spectator_chat_font2:Begin(true)
-			if chatLines[i].textOutline then
-				__spectator_chat_font2:SetOutlineColor(1, 1, 1, 1)
-			else
-				__spectator_chat_font2:SetOutlineColor(0, 0, 0, 1)
-			end
-			__spectator_chat_font2:Print(
-				chatLines[i].playerNameText,
-				maxPlayernameWidth,
-				fontHeightOffset * 1.06,
-				usedFontSize * 1.03,
-				"or"
-			)
-			__spectator_chat_font2:End()
-			font:Begin(true)
-			font:SetOutlineColor(0, 0, 0, 1)
-			font:Print(
-				chatSeparator,
-				maxPlayernameWidth + (lineSpaceWidth / 3.75),
-				fontHeightOffset,
-				usedFontSize,
-				"oc"
-			)
-			font:End()
-		end
-		-- names right-align on maxPlayernameWidth, which only covers the players present at load
-		if chatLines[i].lineType == LineTypes.System then
-			left = maxPlayernameWidth - __spectator_chat_font3:GetTextWidth(chatLines[i].playerNameText) * usedFontSize * 0.9
-		else
-			left = maxPlayernameWidth - __spectator_chat_font2:GetTextWidth(chatLines[i].playerNameText) * usedFontSize * 1.03
-		end
-		if chatLines[i].playerNameTag then
-			local nameFontSize = usedFontSize * 1.03
-			local tagFontSize = usedFontSize * channelTagSize
-			local spaceWidth = __spectator_chat_font2:GetTextWidth(" ") * nameFontSize
-			local posX = maxPlayernameWidth
-				- __spectator_chat_font2:GetTextWidth(chatLines[i].playerNameText) * nameFontSize
-				- spaceWidth
-			__spectator_chat_font3:Begin(true)
-			__spectator_chat_font3:SetOutlineColor(0, 0, 0, 1)
-			__spectator_chat_font3:SetTextColor(colorSpec[1], colorSpec[2], colorSpec[3], 0.92)
-			__spectator_chat_font3:Print(chatLines[i].playerNameTag, posX, fontHeightOffset * 1.63, tagFontSize, "or")
-			__spectator_chat_font3:End()
-			left = posX - __spectator_chat_font3:GetTextWidth(chatLines[i].playerNameTag) * tagFontSize
-			if chatLines[i].playerFormerTeamSquare then
-				posX = posX - __spectator_chat_font3:GetTextWidth(chatLines[i].playerNameTag) * tagFontSize - spaceWidth
-				__spectator_chat_font2:Begin(true)
-				__spectator_chat_font2:SetOutlineColor(0, 0, 0, 1)
-				__spectator_chat_font2:Print(chatLines[i].playerFormerTeamSquare, posX, fontHeightOffset * 1.06, nameFontSize, "or")
-				__spectator_chat_font2:End()
-				left = posX - __spectator_chat_font2:GetTextWidth(chatLines[i].playerFormerTeamSquare) * nameFontSize
-			end
-		end
-	end
-	if chatLines[i].channelTag then
-		local channelTagFontSize = usedFontSize * channelTagSize
-		__spectator_chat_font3:Begin(true)
-		__spectator_chat_font3:SetOutlineColor(0, 0, 0, 1)
-		__spectator_chat_font3:SetTextColor(0.78, 0.78, 0.78, 0.92)
-		__spectator_chat_font3:Print(chatLines[i].channelTag, textPosX, fontHeightOffset * 1.63, channelTagFontSize, "o")
-		__spectator_chat_font3:End()
-		textPosX = textPosX + floor(__spectator_chat_font3:GetTextWidth(chatLines[i].channelTag .. " ") * channelTagFontSize)
-	end
-	if chatLines[i].lineType == LineTypes.System then -- sharing resources, taken player
-		if chatLines[i].richText then
-			ChatEmoji.DrawRichText(
-				__spectator_chat_font3,
-				chatLines[i].text,
-				maxPlayernameWidth + lineSpaceWidth - (usedFontSize * 0.5),
-				fontHeightOffset * 1.2,
-				usedFontSize * 0.88,
-				"o",
-				{ 0, 0, 0, 1 }
-			)
-		else
-			__spectator_chat_font3:Begin(true)
-			__spectator_chat_font3:SetOutlineColor(0, 0, 0, 1)
-			__spectator_chat_font3:Print(
-				chatLines[i].text,
-				maxPlayernameWidth + lineSpaceWidth - (usedFontSize * 0.5),
-				fontHeightOffset * 1.2,
-				usedFontSize * 0.88,
-				"o"
-			)
-			__spectator_chat_font3:End()
-		end
-		local right = state.textRight(
-			__spectator_chat_font3,
-			chatLines[i].text,
-			maxPlayernameWidth + lineSpaceWidth - (usedFontSize * 0.5),
-			usedFontSize * 0.88,
-			chatLines[i].richText
-		)
-		return right, left
-	else
-		local allyTeamID = chatLines[i].teamChatAllyTeamID
-		local text = allyTeamID and teamChatColor(allyTeamID) .. chatLines[i].text or chatLines[i].text
-		if chatLines[i].richText then
-			ChatEmoji.DrawRichText(font, text, textPosX, fontHeightOffset, usedFontSize, "o", { 0, 0, 0, 1 })
-		else
-			font:Begin(true)
-			font:SetOutlineColor(0, 0, 0, 1)
-			font:Print(text, textPosX, fontHeightOffset, usedFontSize, "o")
-			font:End()
-		end
-		return state.textRight(font, text, textPosX, usedFontSize, chatLines[i].richText), left
-	end
-end
-
 local uiSec = 0
 function widget:GameFrame(gameFrame)
-	state.gameFrameHappened = true
 	addLastUnitShareMessage(gameFrame)
 end
 
@@ -12884,7 +12811,6 @@ drawChatInput = function()
 		local emojiButtonSpacing = floor(__spectator_chat_elementPadding * 1.4)
 		local buttonReserve = showEmojiButton and (emojiButtonSize + emojiButtonSpacing + __spectator_chat_elementPadding) or 0
 		local x2 = activationArea[3]
-		if state.scouterWindow.transparency < 1 then state.updateChatInputGuishader(activationArea[1], inputBottom, x2, inputTop) else state.clearChatInputGuishader() end
 		__spectator_chat_updateTextInputDlist = false
 		__spectator_chat_textInputDlist = glDeleteList(__spectator_chat_textInputDlist)
 		__spectator_chat_textInputDlist = glCreateList(function()
@@ -12901,7 +12827,7 @@ drawChatInput = function()
 
 			-- background
 			local r, g, b, a
-			local inputAlpha = 1 - state.scouterWindow.transparency
+			local inputAlpha = state.scouterWindow.opacity
 			if showEmojiButton then
 				state.emojiButtonRect =
 					{ x2 - __spectator_chat_elementPadding - emojiButtonSize, emojiButtonY1, x2 - __spectator_chat_elementPadding, emojiButtonY2 }
@@ -13131,16 +13057,6 @@ drawChatInput = function()
 					xPos, yPos, suggestionRight = xPos + dx, yPos + dy, suggestionRight + dx
 					glColor(0, 0, 0, inputAlpha)
 					__spectator_chat_RectRound(xPos - leftOffset, yPos - height, suggestionRight, yPos, __spectator_chat_elementCorner * 0.6, 0, 0, 1, 1)
-					if WG.guishader then
-						WG.guishader.InsertRect(
-							xPos - leftOffset,
-							yPos - height,
-							suggestionRight,
-							yPos,
-							"chatinputautocomplete",
-							widget
-						)
-					end
 					local addHeight = floor((inputFontSize * scale) * 1.35) - autocLineHeight
 					for i, word in ipairs(autocompleteWords) do
 						if i > 1 then
@@ -13166,12 +13082,6 @@ drawChatInput = function()
 							end
 						end
 					end
-				elseif WG.guishader then
-					WG.guishader.RemoveRect("chatinputautocomplete")
-				end
-			else
-				if WG.guishader then
-					WG.guishader.RemoveRect("chatinputautocomplete")
 				end
 			end
 
@@ -13197,15 +13107,6 @@ drawChatInput = function()
 						inputFontSize * 0.92,
 						"o"
 					)
-					if WG.guishader then
-						WG.guishader.InsertRect(infoLeft, infoBottom, infoRight, infoTop, "chatinputinfo", widget)
-					end
-				elseif WG.guishader then
-					WG.guishader.RemoveRect("chatinputinfo")
-				end
-			else
-				if WG.guishader then
-					WG.guishader.RemoveRect("chatinputinfo")
 				end
 			end
 
@@ -13218,412 +13119,6 @@ function widget:FontsChanged()
 	__spectator_chat_textInputDlist = glDeleteList(__spectator_chat_textInputDlist)
 	__spectator_chat_updateTextInputDlist = true
 	state.uiDirty = true
-end
-
--- draws into uiTex (see state.updateUiCache), noting when the next shown line expires and how far the text reaches
-drawUi = function(now)
-	local expiry = math.huge
-	local textLeft, textRight = math.huge, 0.0
-	if not historyMode then
-		-- draw background
-		if backgroundOpacity > 0 and displayedChatLines > 0 then
-			glColor(1, 1, 1, 0.1 * backgroundOpacity)
-			local borderSize = 1
-			__spectator_chat_RectRound(
-				activationArea[1] - borderSize,
-				activationArea[2] - borderSize,
-				activationArea[3] + borderSize,
-				activationArea[2]
-					+ borderSize
-					+ ((displayedChatLines + 1) * lineHeight)
-					+ (displayedChatLines == maxLines and 0 or __spectator_chat_elementPadding),
-				__spectator_chat_elementCorner * 1.2
-			)
-
-			glColor(0, 0, 0, backgroundOpacity)
-			__spectator_chat_RectRound(
-				activationArea[1],
-				activationArea[2],
-				activationArea[3],
-				activationArea[2]
-					+ ((displayedChatLines + 1) * lineHeight)
-					+ (displayedChatLines == maxLines and 0 or __spectator_chat_elementPadding),
-				__spectator_chat_elementCorner
-			)
-			if __spectator_chat_hovering then --and Spring.GetGameFrame() < 30*60*7 then
-				font:Begin(true)
-				font:SetTextColor(0.1, 0.1, 0.1, 0.66)
-				font:Print(
-					i18nStrings.shortcut,
-					activationArea[3] - __spectator_chat_elementPadding - __spectator_chat_elementPadding,
-					activationArea[2] + __spectator_chat_elementPadding + __spectator_chat_elementPadding,
-					usedConsoleFontSize,
-					"r"
-				)
-				font:End()
-			end
-		end
-
-		-- draw console lines
-		if consoleLines[1] then
-			glPushMatrix()
-			local consoleX = (vsx * posX) + backgroundPadding
-			glTranslate(consoleX, (__spectator_chat_consolePosY * vsy) + (usedConsoleFontSize * 0.24), 0)
-			local checkedLines = 0
-			local i = #consoleLines
-			while i > 0 do
-				if now - consoleLines[i].startTime < lineTTL then
-					textRight = math.max(textRight, consoleX + drawConsoleLine(i))
-					expiry = mathMin(expiry, consoleLines[i].startTime + lineTTL)
-				else
-					break
-				end
-				checkedLines = checkedLines + 1
-				if checkedLines >= maxConsoleLines then
-					break
-				end
-				glTranslate(0, consoleLineHeight, 0)
-				i = i - 1
-			end
-			glPopMatrix()
-		end
-	end
-
-	-- draw chat lines or chat/console history ui panel
-	if historyMode or chatLines[currentChatLine] then
-		if #chatLines == 0 and historyMode == "chat" then
-			font:Begin(true)
-			font:SetTextColor(0.35, 0.35, 0.35, 0.66)
-			font:Print(
-				i18nStrings.nohistory,
-				activationArea[1] + (activationArea[3] - activationArea[1]) / 2,
-				activationArea[2] + __spectator_chat_elementPadding + __spectator_chat_elementPadding,
-				usedConsoleFontSize * 1.1,
-				"c"
-			)
-			font:End()
-		end
-		local checkedLines = 0
-		glPushMatrix()
-		local translatedX = (vsx * posX) + backgroundPadding
-		local translatedY = vsy * (historyMode and scrollingPosY or posY) + backgroundPadding
-		glTranslate(translatedX, translatedY, 0)
-		local i = historyMode == "console" and currentConsoleLine or currentChatLine
-		local usedMaxLines = maxLines
-		if historyMode then
-			usedMaxLines = maxLinesScroll
-		end
-		local width = floor(__spectator_chat_maxTimeWidth + (lineHeight * 0.75))
-		while i > 0 do
-			if (historyMode and historyMode == "console") or (chatLines[i] and not chatLines[i].ignore) then
-				if historyMode or now - chatLines[i].startTime < lineTTL then
-					if historyMode == "console" then
-						-- R2T mode: no processConsoleLineGL needed
-					else
-						if chatLines[i].reprocess then
-							chatLines[i].reprocess = nil
-							local orgLineID = chatLines[i].orgLineID
-							local original = orgLines[orgLineID - state.orgLineOffset]
-							if original then
-								local firstWordrappedChatLine = i
-								for c = 1, 6 do
-									if
-										not chatLines[firstWordrappedChatLine - c]
-										or chatLines[firstWordrappedChatLine - c].orgLineID ~= orgLineID
-									then
-										break
-									else
-										firstWordrappedChatLine = firstWordrappedChatLine - c
-									end
-								end
-								processAddConsoleLine(
-									original[1],
-									original[2],
-									orgLineID,
-									firstWordrappedChatLine
-								)
-							end
-						end
-					end
-					if historyMode then
-						if historyMode == "console" then
-							if consoleLines[i] and consoleLines[i].gameFrame then
-								drawGameTime(consoleLines[i].gameFrame)
-							end
-						elseif chatLines[i] and chatLines[i].gameFrame then
-							drawGameTime(chatLines[i].gameFrame)
-						end
-						glTranslate(width, 0, 0)
-					else
-						expiry = mathMin(expiry, chatLines[i].startTime + lineTTL)
-					end
-					local lineX = translatedX + (historyMode and width or 0)
-					if historyMode == "console" then
-						if consoleLines[i] then
-							textRight = math.max(textRight, lineX + drawConsoleLine(i))
-						end
-					elseif chatLines[i] then
-						local right, left = drawChatLine(i)
-						textLeft = mathMin(textLeft, lineX + left)
-						textRight = math.max(textRight, lineX + right)
-					end
-					if historyMode then
-						glTranslate(-width, 0, 0)
-					end
-				else
-					break
-				end
-				checkedLines = checkedLines + 1
-				if checkedLines >= usedMaxLines then
-					break
-				end
-				glTranslate(0, lineHeight, 0)
-			end
-			i = i - 1
-		end
-		glPopMatrix()
-
-		-- show newest chat line while browsing history
-		if historyMode then
-			local lastUnignoredChatLineID = #chatLines
-			local i = #chatLines
-			while i > 0 do
-				if not chatLines[i].ignore then
-					lastUnignoredChatLineID = i
-					break
-				end
-				i = i - 1
-			end
-			if chatLines[lastUnignoredChatLineID] and not chatLines[lastUnignoredChatLineID].ignore then
-				if
-					currentChatLine < lastUnignoredChatLineID
-					and now - chatLines[lastUnignoredChatLineID].startTime < lineTTL
-				then
-					glPushMatrix()
-					glTranslate(vsx * posX, vsy * (scrollingPosY - 0.02) - backgroundPadding, 0)
-					local right, left = drawChatLine(lastUnignoredChatLineID)
-					textLeft = mathMin(textLeft, vsx * posX + left)
-					textRight = math.max(textRight, vsx * posX + right)
-					expiry = mathMin(expiry, chatLines[lastUnignoredChatLineID].startTime + lineTTL)
-					glPopMatrix()
-				end
-			end
-		end
-	end
-	state.uiExpiry = expiry
-	state.uiTextLeft, state.uiTextRight = textLeft, textRight
-end
-
--- history view panel behind the lines: background element, player name column and scrollbar
-function state.drawHistoryPanel(chatlogHeightDiff)
-	__spectator_chat_UiElement(activationArea[1], activationArea[2] + chatlogHeightDiff, activationArea[3], activationArea[4])
-
-	-- player name background
-	if historyMode == "chat" then
-		local gametimeEnd = floor(backgroundPadding + __spectator_chat_maxTimeWidth + (backgroundPadding * 0.75))
-		local playernameEnd = gametimeEnd + maxPlayernameWidth + (lineSpaceWidth / 1.8)
-		glColor(1, 1, 1, 0.045)
-		__spectator_chat_RectRound(
-			activationArea[1] + gametimeEnd,
-			activationArea[2] + __spectator_chat_elementPadding + chatlogHeightDiff,
-			activationArea[1] + playernameEnd,
-			activationArea[4] - __spectator_chat_elementPadding,
-			__spectator_chat_elementCorner * 0.66,
-			0,
-			0,
-			0,
-			0
-		)
-		-- vertical line at start and end
-		glColor(1, 1, 1, 0.045)
-		__spectator_chat_RectRound(
-			activationArea[1] + playernameEnd - 1,
-			activationArea[2] + __spectator_chat_elementPadding + chatlogHeightDiff,
-			activationArea[1] + playernameEnd,
-			activationArea[4] - __spectator_chat_elementPadding,
-			0,
-			0,
-			0,
-			0,
-			0
-		)
-		__spectator_chat_RectRound(
-			activationArea[1] + gametimeEnd,
-			activationArea[2] + __spectator_chat_elementPadding + chatlogHeightDiff,
-			activationArea[1] + gametimeEnd + 1,
-			activationArea[4] - __spectator_chat_elementPadding,
-			0,
-			0,
-			0,
-			0,
-			0
-		)
-	end
-
-	local totalUnignoredChatLines = 0
-	for i = 1, #chatLines do
-		if not chatLines[i].ignore then
-			totalUnignoredChatLines = totalUnignoredChatLines + 1
-		end
-	end
-
-	local scrollbarMargin = floor(16 * __spectator_chat_widgetScale)
-	local scrollbarWidth = floor(11 * __spectator_chat_widgetScale)
-	__spectator_chat_UiScroller(
-		floor(activationArea[3] - scrollbarMargin - scrollbarWidth),
-		floor(activationArea[2] + chatlogHeightDiff + scrollbarMargin),
-		floor(activationArea[3] - scrollbarMargin),
-		floor(activationArea[4] - scrollbarMargin),
-		historyMode == "console" and #consoleLines * lineHeight or totalUnignoredChatLines * lineHeight,
-		historyMode == "console" and (currentConsoleLine - maxLinesScroll) * lineHeight
-			or (currentChatLine - maxLinesScroll) * lineHeight
-	)
-end
-
--- draws rows bottom..top of the texture covering area, which holds premultiplied alpha
-function state.blitUi(tex, area, bottom, top)
-	local height = area[4] - area[2]
-	gl.Blending(GL.ONE, GL.ONE_MINUS_SRC_ALPHA)
-	glColor(1, 1, 1, 1)
-	gl.Texture(tex)
-	gl.TexRect(area[1], bottom, area[3], top, 0, (bottom - area[2]) / height, 1, (top - area[2]) / height)
-	gl.Texture(false)
-	gl.Blending(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA)
-end
-
--- Redraws the lines into uiTex only when what they show changes: new or ignored lines, a line expiring,
--- scrolling, switching view or hovering (the shortcut hint). Every other frame just blits the texture.
-function state.updateUiCache(now, chatlogHeightDiff)
-	-- new lines also move the current line; only scrolling through history counts as a view change
-	local viewChanged = historyMode ~= prevHistoryMode
-		or (historyMode and (currentChatLine ~= prevCurrentChatLine or currentConsoleLine ~= prevCurrentConsoleLine))
-		or __spectator_chat_hovering ~= state.uiHovering
-		or maxLinesScroll ~= state.uiMaxLinesScroll
-		or scrollingPosY ~= state.uiScrollingPosY
-	if not viewChanged and not state.uiDirty and now < state.uiExpiry and currentChatLine == prevCurrentChatLine then
-		return
-	end
-	-- content changes can wait for a draw-only frame, and bursts of new lines (console spam) are gathered
-	if not viewChanged and (state.skipOptionalDrawWork or now - state.uiBuildTime < 0.05) then
-		return
-	end
-	prevHistoryMode, prevCurrentChatLine, prevCurrentConsoleLine = historyMode, currentChatLine, currentConsoleLine
-	state.uiHovering, state.uiMaxLinesScroll, state.uiScrollingPosY = __spectator_chat_hovering, maxLinesScroll, scrollingPosY
-	state.uiDirty = false
-	state.uiBuildTime = now
-
-	local consoleShown = false
-	if historyMode then
-		glDeleteList(state.uiHistoryList)
-		state.uiHistoryList = glCreateList(state.drawHistoryPanel, chatlogHeightDiff)
-	else
-		-- the background is sized by the number of chat lines shown, so count them before drawing
-		displayedChatLines = 0
-		local i = currentChatLine
-		while i > 0 and displayedChatLines < maxLines do
-			if chatLines[i] and not chatLines[i].ignore then
-				if now - chatLines[i].startTime >= lineTTL then
-					break
-				end
-				displayedChatLines = displayedChatLines + 1
-			end
-			i = i - 1
-		end
-		local lastConsoleLine = consoleLines[#consoleLines]
-		consoleShown = lastConsoleLine and now - lastConsoleLine.startTime < lineTTL or false
-		if displayedChatLines == 0 and not consoleShown then
-			state.uiExpiry = math.huge
-			state.uiShown = false
-			return
-		end
-	end
-
-	-- one texture covers both views: from below the history list (and its newest line notice) to above the console lines
-	local historyBottomY = scrollingPosY
-	if __spectator_chat_topbarArea then
-		historyBottomY = floor(
-			__spectator_chat_topbarArea[2] - __spectator_chat_elementMargin - backgroundPadding - backgroundPadding - (lineHeight * maxLinesScrollFull)
-		) / vsy
-	end
-	local bottom = math.max(
-		0,
-		activationArea[2] + floor(vsy * (historyBottomY - posY)) - floor(0.02 * vsy) - backgroundPadding - lineHeight
-	)
-	local top = mathMin(vsy, activationArea[4] + 2)
-	local outlineMargin = usedFontSize * 0.25
-	local left, right
-	for _ = 1, 2 do
-		-- reach past the panel only for text that does (a long word, a name longer than any at load), and back once it is gone
-		left = math.max(0, mathMin(activationArea[1] - 2, floor(state.uiTextLeft - outlineMargin)))
-		right = math.max(activationArea[3] + 2, mathMin(vsx, math.ceil(state.uiTextRight + outlineMargin)))
-		local area = state.uiArea
-		if not area or area[1] ~= left or area[2] ~= bottom or area[3] ~= right or area[4] ~= top then
-			if state.uiTex then
-				gl.DeleteTexture(state.uiTex)
-			end
-			state.uiTex = gl.CreateTexture(floor(right - left), floor(top - bottom), {
-				target = GL.TEXTURE_2D,
-				fbo = true,
-			})
-			state.uiArea = { left, bottom, right, top }
-		end
-		if not state.uiTex then
-			state.uiShown = false
-			return
-		end
-		gl.R2tHelper.RenderInRect(state.uiTex, left, bottom, right, top, function()
-			drawUi(now)
-		end, true)
-		if
-			(left <= 0 or state.uiTextLeft - outlineMargin >= left)
-			and (right >= vsx or state.uiTextRight + outlineMargin <= right)
-		then
-			break
-		end
-	end
-
-	-- blit only the rows in use: the chat background and/or the console lines
-	local blitBottom, blitTop = bottom, top
-	if not historyMode then
-		if displayedChatLines == 0 then
-			blitBottom = math.max(bottom, floor(__spectator_chat_consolePosY * vsy - usedConsoleFontSize))
-		else
-			blitBottom = math.max(bottom, activationArea[2] - 2)
-		end
-		if not consoleShown then
-			blitTop = mathMin(top, activationArea[2] + 2 + ((displayedChatLines + 1) * lineHeight) + __spectator_chat_elementPadding)
-		end
-	end
-	glDeleteList(state.uiBlitList)
-	state.uiBlitList = glCreateList(state.blitUi, state.uiTex, state.uiArea, blitBottom, blitTop)
-	state.uiShown = true
-end
-
--- the guishader blur behind the history view, re-registered only when its area changes
-function state.setChatBlurArea(left, bottom, right, top)
-	local area = state.chatBlurArea
-	local guishader = WG.guishader
-	if left then
-		if
-			guishader
-			and (
-				not area
-				or area[1] ~= left
-				or area[2] ~= bottom
-				or area[3] ~= right
-				or area[4] ~= top
-				or area[5] ~= guishader
-			)
-		then
-			guishader.InsertRect(left, bottom, right, top, "chat", widget)
-			state.chatBlurArea = { left, bottom, right, top, guishader }
-		end
-	elseif area then
-		if guishader then
-			guishader.RemoveRect("chat")
-		end
-		state.chatBlurArea = nil
-	end
 end
 
 -- Commands (area reclaim, build placement, ...) use the mouse and CTRL themselves,
@@ -13706,179 +13201,9 @@ drawTextInput = function()
 				)
 			end
 		elseif __spectator_chat_textInputDlist then
-			-- input just closed: drop its list and blur regions once
-			state.clearChatInputGuishader()
-			if WG.guishader then
-				WG.guishader.RemoveRect("chatinputautocomplete")
-				WG.guishader.RemoveRect("chatinputinfo")
-				WG.guishader.RemoveRect("chatinputemojipicker")
-			end
 			__spectator_chat_textInputDlist = glDeleteList(__spectator_chat_textInputDlist)
 		end
 	end
-end
-
-function widget:DrawScreen()
-	-- Prefer a draw-only frame for cache rebuilds, but never defer them twice.
-	state.skipOptionalDrawWork = state.gameFrameHappened and not state.deferredDrawWork
-	state.deferredDrawWork = state.skipOptionalDrawWork
-	state.gameFrameHappened = false
-
-	if __spectator_chat_chobbyInterface then
-		return
-	end
-	if not chatLines[1] and not consoleLines[1] and not showTextInput then
-		return
-	end
-
-	local now = clock()
-	local _, ctrl, _, _ = Spring.GetModKeyState()
-	local x, y, b = spGetMouseState()
-	local chatlogHeightDiff = historyMode and floor(vsy * (scrollingPosY - posY)) or 0
-
-	if hide and not historyMode then
-		state.setChatBlurArea(nil)
-		drawTextInput()
-		return
-	end
-
-	if
-		(showHistoryWhenChatInput and showTextInput)
-		or math_isInRect(
-			x,
-			y,
-			activationArea[1],
-			activationArea[2] + chatlogHeightDiff,
-			activationArea[3],
-			activationArea[4]
-		)
-		or (
-			scrolling
-			and math_isInRect(
-				x,
-				y,
-				activationArea[1],
-				activationArea[2] + chatlogHeightDiff,
-				activationArea[3],
-				activationArea[2]
-			)
-		)
-	then
-		__spectator_chat_hovering = true
-	else
-		if not showHistoryWhenChatInput or not showTextInput then
-			__spectator_chat_hovering = false
-			historyMode = false
-			setCurrentChatLine(#chatLines)
-		end
-	end
-
-	state.updateUiCache(now, chatlogHeightDiff)
-
-	if historyMode then
-		glCallList(state.uiHistoryList)
-		state.setChatBlurArea(
-			activationArea[1],
-			activationArea[2] + chatlogHeightDiff,
-			activationArea[3],
-			activationArea[4]
-		)
-	elseif state.chatBlurArea then
-		state.setChatBlurArea(nil)
-	end
-
-	local activeCmdID
-	if ctrl or historyMode == "chat" then
-		activeCmdID = select(2, spGetActiveCommand())
-	end
-	local ctrlHover = enableShortcutClick
-		and ctrl
-		and not activeCmdID
-		and math_isInRect(
-			x,
-			y,
-			activationArea[1],
-			activationArea[2] + chatlogHeightDiff,
-			activationArea[3],
-			activationArea[4]
-		)
-	if ctrlHover or (historyMode and historyMode == "chat") then
-		glPushMatrix()
-		local translatedX = (vsx * posX) + backgroundPadding
-		local translatedY = vsy * (historyMode and scrollingPosY or posY) + backgroundPadding
-		glTranslate(translatedX, translatedY, 0)
-		local i = currentChatLine
-		local usedMaxLines = maxLines
-		if historyMode then
-			usedMaxLines = maxLinesScroll
-		end
-		local width = floor(__spectator_chat_maxTimeWidth + (lineHeight * 0.75))
-		local checkedLines = 0
-		while i > 0 do
-			if chatLines[i] and not chatLines[i].ignore then
-				if historyMode or now - chatLines[i].startTime < lineTTL or ctrlHover then
-					local isClickableLine = chatLines[i].coords or chatLines[i].selectUnits
-					if isClickableLine then
-						local lineArea = {
-							translatedX + width,
-							translatedY + (lineHeight * checkedLines),
-							floor(
-								translatedX
-									+ width
-									+ (activationArea[3] - activationArea[1])
-									- backgroundPadding
-									- backgroundPadding
-									- __spectator_chat_maxTimeWidth
-									- (38 * __spectator_chat_widgetScale)
-							),
-							translatedY + (lineHeight * checkedLines) + lineHeight,
-						}
-						if
-							not activeCmdID and math_isInRect(x, y, lineArea[1], lineArea[2], lineArea[3], lineArea[4])
-						then
-							__spectator_chat_UiSelectHighlight(
-								lineArea[1] - translatedX,
-								lineArea[2] - translatedY - (lineHeight * checkedLines),
-								lineArea[3] - translatedX,
-								lineArea[4] - translatedY - (lineHeight * checkedLines),
-								nil,
-								historyMode and (b and 0.4 or 0.3) or (b and 0.52 or 0.42)
-							)
-							if b then
-								-- mapmark highlight
-								if chatLines[i].coords then
-									Spring.SetCameraTarget(
-										chatLines[i].coords[1],
-										chatLines[i].coords[2],
-										chatLines[i].coords[3]
-									)
-								end
-								-- unit share
-								if chatLines[i].selectUnits then
-									Spring.SelectUnitArray(chatLines[i].selectUnits)
-									Spring.SendCommands("viewselection")
-								end
-							end
-						end
-					end
-				else
-					break
-				end
-				checkedLines = checkedLines + 1
-				if checkedLines >= usedMaxLines then
-					break
-				end
-				glTranslate(0, lineHeight, 0)
-			end
-			i = i - 1
-		end
-		glPopMatrix()
-	end
-
-	if state.uiShown then
-		glCallList(state.uiBlitList)
-	end
-	drawTextInput()
 end
 
 local function runAutocompleteSet(wordsSet, searchStr, multi, lower)
@@ -15085,7 +14410,6 @@ function widget:ViewResize()
 		floor(math.max(120, chatPanelWidth - chatTextStartOffset - chatTextEndMargin - (backgroundPadding * 2)))
 	__spectator_chat_consoleLineMaxWidth = floor((activationArea[3] - activationArea[1]) * 0.88)
 
-	state.uiTextLeft, state.uiTextRight = math.huge, 0
 	state.uiDirty = true
 end
 
@@ -15383,19 +14707,7 @@ end
 
 function widget:Shutdown()
 	glDeleteList(__spectator_chat_textInputDlist)
-	glDeleteList(state.uiBlitList)
-	glDeleteList(state.uiHistoryList)
 	WG.chat = nil
-	state.clearChatInputGuishader()
-	if WG.guishader then
-		WG.guishader.RemoveRect("chat")
-		WG.guishader.RemoveRect("chatinputautocomplete")
-		WG.guishader.RemoveRect("chatinputinfo")
-	end
-	if state.uiTex then
-		gl.DeleteTexture(state.uiTex)
-		state.uiTex = nil
-	end
 
 	widget._handler:RemoveAction("drawlabel", "p")
 	widget._handler:RemoveAction("drawinmap", "pRr")
@@ -15554,12 +14866,17 @@ end
 
 -- Appended inside the native chat factory to retain its parser, input and history.
 state.scouterWindow = {
-	x = 0.3, y = 0.85, widthUnits = 440, heightUnits = 180, fontSize = 10, bold = true, transparency = 0.2,
+	x = 0.3, y = 0.85, width = 440, height = 180, fontSize = 10, bold = true, opacity = 0.8,
 	offset = 0, followLatest = true, rows = {}, console = false, showTimestamps = true, nameMode = "Full",
 	nativePress = widget.MousePress, nativeMove = widget.MouseMove, nativeRelease = widget.MouseRelease,
 	nativeGetConfig = widget.GetConfigData, nativeSetConfig = widget.SetConfigData,
 	nativeKeyPress = widget.KeyPress,
 }
+
+local chatShell = S.windowShell
+local chatHeader = { title = "Chat", titleDrop = 17 }
+local chatFade = { left = 126, width = 80, drop = 13 }
+local chatButtonColor = { 0.2, 0.23, 0.25, 0.9 }
 
 function state.scouterUiText(value, x, y, size, options)
 	gl.Color(1, 1, 1, 1)
@@ -15589,31 +14906,26 @@ function state.scouterLayout(hitTestOnly)
 	local window = state.scouterWindow
 	local width, height = Spring.GetViewGeometry()
 	window.scale = math.min(Spring.GetConfigFloat("ui_scale", 1), width / 460, height / 210)
-	window.width = math.min(width, math.max(320 * window.scale, window.widthUnits * window.scale))
-	window.height = math.min(height, math.max(100 * window.scale, window.heightUnits * window.scale))
-	local size = S.manualFontSizes.chat or S.scaledFontSize(window.width / window.scale, window.height / window.scale, 440, 180, 10)
+	window.widthPixels = math.min(width, math.max(320 * window.scale, window.width * window.scale))
+	window.heightPixels = math.min(height, math.max(100 * window.scale, window.height * window.scale))
+	local size = S.manualFontSizes.chat or S.scaledFontSize(window.widthPixels / window.scale, window.heightPixels / window.scale, 440, 180, 10)
 	if window.fontSize ~= size then
 		window.fontSize, state.uiDirty, __spectator_chat_updateTextInputDlist = size, true, true
 	end
-	window.left = math.max(0, math.min(window.x * width, width - window.width))
-	window.top = math.max(window.height, math.min(window.y * height, height))
-	window.right, window.bottom = window.left + window.width, window.top - window.height
-	window.toolbarScale = S.toolbarScale(window.scale, size, 10, window.width, 320)
+	window.toolbarScale = S.toolbarScale(window.scale, size, 10, window.widthPixels, 320)
 	window.headerHeight = 24 * window.toolbarScale
-	local visibleBottom = window.hideBody and window.top - window.headerHeight or window.bottom
-	if window.adjusting then visibleBottom = math.min(visibleBottom, window.top - 100 * window.toolbarScale) end
-	local dx, dy = S.minimapOffset(window.left, visibleBottom, window.right, window.top, width, height)
-	if not dx then return false end
-	window.left, window.right = window.left + dx, window.right + dx
-	window.top, window.bottom = window.top + dy, window.bottom + dy
-	if window.lastLeft ~= window.left or window.lastTop ~= window.top or window.lastWidth ~= window.width or window.lastHeight ~= window.height then
+	local visibleHeight = window.hidden and window.headerHeight or window.heightPixels
+	local avoidanceHeight = window.adjusting and 100 * window.toolbarScale or 0
+	if not chatShell.place(window, width, height, window.widthPixels, window.heightPixels, visibleHeight, avoidanceHeight) then return false end
+	window.bottom = window.top - window.heightPixels
+	if window.lastLeft ~= window.left or window.lastTop ~= window.top or window.lastWidth ~= window.widthPixels or window.lastHeight ~= window.heightPixels then
 		__spectator_chat_updateTextInputDlist, state.uiDirty = true, true
-		window.lastLeft, window.lastTop, window.lastWidth, window.lastHeight = window.left, window.top, window.width, window.height
+		window.lastLeft, window.lastTop, window.lastWidth, window.lastHeight = window.left, window.top, window.widthPixels, window.heightPixels
 	end
-	window.fadeLeft = window.left + 126 * window.toolbarScale
-	window.fadeRight = window.fadeLeft + 80 * window.toolbarScale
-	window.controlsTop, window.controlsBottom = window.top - window.headerHeight, window.top - window.headerHeight - 76 * window.toolbarScale
-	window.fadeY = window.controlsTop - 13 * window.toolbarScale
+	window.controlsTop, window.controlsBottom = window.header, window.header - 76 * window.toolbarScale
+	chatShell.adjustBounds(window, chatFade)
+	window.visibleBottom = window.hidden and window.header or window.bottom
+	if window.adjusting then window.visibleBottom = math.min(window.visibleBottom, window.controlsBottom) end
 
 	if hitTestOnly then return true end
 	local face = window.bold and "fonts/exo2/Exo2-Bold.ttf" or "fonts/Exo2-Regular.otf"
@@ -15627,7 +14939,7 @@ function state.scouterLayout(hitTestOnly)
 	window.textInset = window.showTimestamps
 		and math.max(53, font:GetTextWidth("00:00") * (window.fontSize - 1) + 14) or 8
 	window.lineHeight = window.fontSize + 4
-	window.visibleRows = math.max(1, math.floor((window.height - window.headerHeight - 6 * window.scale - window.inputReserve) / (window.lineHeight * window.scale)))
+	window.visibleRows = math.max(1, math.floor((window.heightPixels - window.headerHeight - 6 * window.scale - window.inputReserve) / (window.lineHeight * window.scale)))
 	local source = window.console and consoleLines or chatLines
 	if state.uiDirty or window.source ~= source or window.count ~= #source or window.lastScale ~= window.scale then
 		local messages = {}
@@ -15644,7 +14956,7 @@ function state.scouterLayout(hitTestOnly)
 		local rows = {}
 		for index = 1, #messages do
 			local message = messages[index]
-			local availableWidth = window.width - (window.textInset + 17) * window.scale
+			local availableWidth = window.widthPixels - (window.textInset + 17) * window.scale
 			local nameSize = window.nameMode == "Color" and window.fontSize or window.fontSize - 1
 			local nameLines = message.name and ChatEmoji.WordWrapRichText({ message.name }, availableWidth, nameSize * window.scale, font) or {}
 			for line = 1, #nameLines - 1 do
@@ -15710,23 +15022,8 @@ function state.scouterDrawAdjust()
 	state.scouterUiText("Opacity", window.left + 88 * scale, window.controlsTop - 17 * scale, 9 * scale, "o")
 	state.scouterUiText(window.bold and "Bold On" or "Bold Off", window.left + 154 * scale, window.controlsTop - 43 * scale, 10 * scale, "oc")
 	state.scouterUiText("Names: " .. window.nameMode, window.left + 53 * scale, window.controlsTop - 43 * scale, 10 * scale, "oc")
-	gl.Color(0.4, 0.42, 0.44, 1)
-	gl.Rect(window.fadeLeft, window.fadeY - scale, window.fadeRight, window.fadeY + scale)
-	local knob = window.fadeLeft + (window.fadeRight - window.fadeLeft) * (1 - window.transparency)
-	gl.Color(0.8, 0.82, 0.84, 1)
-	gl.Rect(knob - 2 * scale, window.fadeY - 4 * scale, knob + 2 * scale, window.fadeY + 4 * scale)
+	chatShell.drawOpacity(window, scale, 4)
 	gl.Color(1, 1, 1, 1)
-end
-
-function state.scouterDrawVisibility()
-	local window = state.scouterWindow
-	local scale, draw = window.toolbarScale, WG.FlowUI and WG.FlowUI.Draw
-	gl.Texture(false)
-	gl.Color(1, 1, 1, 1)
-	if draw and draw.Button then draw.Button(window.right - 134 * scale, window.top - 22 * scale, window.right - 86 * scale, window.top - 2 * scale)
-	else gl.Color(0.2, 0.23, 0.25, 0.9); gl.Rect(window.right - 134 * scale, window.top - 22 * scale, window.right - 86 * scale, window.top - 2 * scale) end
-	gl.Color(1, 1, 1, 1)
-	state.scouterUiText(window.hideBody and "Show" or "Hide", window.right - 110 * scale, window.top - 17 * scale, S.headerTextSize(scale, 10) * scale, "oc")
 end
 
 function widget:IsAbove(x, y)
@@ -15734,24 +15031,24 @@ function widget:IsAbove(x, y)
 	if not state.scouterLayout(true) then return false end
 	local window = state.scouterWindow
 	if window.adjusting and x >= window.left and x <= window.right and y >= window.controlsBottom and y <= window.controlsTop then return true end
-	return x >= window.left and x <= window.right and y >= (window.hideBody and window.top - window.headerHeight or window.bottom) and y <= window.top
+	return x >= window.left and x <= window.right and y >= (window.hidden and window.header or window.bottom) and y <= window.top
 end
 
 function widget:GetTooltip(x, y)
 	if not self:IsAbove(x, y) then return "" end
 	local window = state.scouterWindow
-	if not window.hideBody and S.cornerDirection(x, y, window.left, window.bottom, window.right, window.scale) then return "Drag to resize chat" end
+	if not window.hidden and S.cornerDirection(x, y, window.left, window.bottom, window.right, window.scale) then return "Drag to resize chat" end
 	if window.adjusting and y <= window.controlsTop and y >= window.controlsBottom then
 		if y < window.controlsTop - 26 * window.toolbarScale and x >= window.left + 210 * window.toolbarScale and x <= window.left + 290 * window.toolbarScale then
 			return "Timestamps: " .. (window.showTimestamps and "On" or "Off") .. ". Click to toggle."
 		end
 		if y < window.controlsTop - 26 * window.toolbarScale and x >= window.left + 110 * window.toolbarScale and x <= window.left + 198 * window.toolbarScale then return "Switch between regular and bold chat fonts" end
 		if y < window.controlsTop - 26 * window.toolbarScale then return "Sender names: Full, Short (10 characters), or Color (colored square). Click to cycle." end
-		if x >= window.fadeLeft - 4 * window.toolbarScale and x <= window.fadeRight + 4 * window.toolbarScale then return "Chat opacity: " .. math.floor((1 - window.transparency) * 100 + 0.5) .. "%" end
+		if x >= window.fadeLeft - 4 * window.toolbarScale and x <= window.fadeRight + 4 * window.toolbarScale then return "Chat opacity: " .. math.floor(window.opacity * 100 + 0.5) .. "%" end
 		return "Chat UI adjustments"
 	end
-	if y >= window.top - window.headerHeight then
-		if x >= window.right - 134 * window.toolbarScale and x <= window.right - 86 * window.toolbarScale then return window.hideBody and "Show chat" or "Hide chat" end
+	if y >= window.header then
+		if x >= window.right - 134 * window.toolbarScale and x <= window.right - 86 * window.toolbarScale then return window.hidden and "Show chat" or "Hide chat" end
 		if x >= window.right - 76 * window.toolbarScale and x <= window.right - 2 * window.toolbarScale then return window.adjusting and "Close UI adjustments" or "Adjust chat opacity and timestamps" end
 		if x >= window.right - 220 * window.toolbarScale and x <= window.right - 144 * window.toolbarScale then return "Switch between chat messages and console output" end
 		return "Drag to move chat"
@@ -15789,31 +15086,20 @@ function widget:DrawScreen()
 	if Spring.IsGUIHidden() or __spectator_chat_chobbyInterface then return end
 	if not state.scouterLayout() then return end
 	local window = state.scouterWindow
-	local visibleBottom = window.hideBody and window.top - window.headerHeight or window.bottom
-	if window.adjusting then visibleBottom = math.min(visibleBottom, window.controlsBottom) end
-	S.recordWindow(self, window.left, visibleBottom, window.right, window.top)
+	S.recordWindow(self, window.left, window.visibleBottom, window.right, window.top)
 	local toolbarScale = window.toolbarScale
 	local draw = WG.FlowUI and WG.FlowUI.Draw
 	gl.Texture(false)
 	gl.Color(1, 1, 1, 1)
-	if not window.hideBody then S.drawPanelBackground(window.left, window.bottom, window.right, window.top, 1 - window.transparency) end
-	S.drawPanelBackground(window.left, window.top - window.headerHeight, window.right, window.top, 1 - window.transparency, true)
-	gl.Color(1, 1, 1, 1)
-	if draw and draw.Button then
-		draw.Button(window.right - 76 * toolbarScale, window.top - 22 * toolbarScale, window.right - 2 * toolbarScale, window.top - 2 * toolbarScale)
-		draw.Button(window.right - 220 * toolbarScale, window.top - 22 * toolbarScale, window.right - 144 * toolbarScale, window.top - 2 * toolbarScale)
-	else
-		gl.Color(0.2, 0.23, 0.25, 0.9)
-		gl.Rect(window.right - 76 * toolbarScale, window.top - 22 * toolbarScale, window.right - 2 * toolbarScale, window.top - 2 * toolbarScale)
-		gl.Rect(window.right - 220 * toolbarScale, window.top - 22 * toolbarScale, window.right - 144 * toolbarScale, window.top - 2 * toolbarScale)
-	end
-	gl.Color(1, 1, 1, 1)
-	state.scouterUiText("Chat", window.left + 8 * toolbarScale, window.top - 17 * toolbarScale, S.headerTextSize(toolbarScale, 12) * toolbarScale, "o")
-	state.scouterUiText("Adjust UI", window.right - 39 * toolbarScale, window.top - 17 * toolbarScale, S.headerTextSize(toolbarScale, 10) * toolbarScale, "oc")
-	state.scouterUiText(window.console and "Console" or "Messages", window.right - 182 * toolbarScale, window.top - 17 * toolbarScale, S.headerTextSize(toolbarScale, 10) * toolbarScale, "oc")
-	state.scouterDrawVisibility()
+	chatShell.drawBackground(window, true)
+	chatShell.drawButton(window, draw, true, chatButtonColor)
+	chatShell.drawHeaderButton(window, draw, 220, 144, chatButtonColor)
+	chatShell.drawButton(window, draw, false, chatButtonColor)
+	chatShell.drawHeading(window, chatHeader, font)
+	state.scouterUiText(window.console and "Console" or "Messages", window.right - 182 * toolbarScale,
+		window.top - 17 * toolbarScale, S.headerTextSize(toolbarScale, 10) * toolbarScale, "oc")
 	local scale = window.scale
-	if not window.hideBody then
+	if not window.hidden then
 	S.cachedPaint(self.paintCache, "chatRows", state.scouterPaintRows, window, font, scale,
 		window.rows, window.visibleRows, window.offset, window.rowTop, window.left, window.fontSize,
 		window.lineHeight, window.textInset, window.showTimestamps)
@@ -15838,16 +15124,11 @@ function widget:MousePress(x, y, button)
 	local window = state.scouterWindow
 	local overWindow = self:IsAbove(x, y)
 	if (overWindow or showTextInput or state.mapDrawActive) and not state.scouterLayout() then return false end
-	if button == 1 and overWindow and y >= window.top - window.headerHeight then
-		if x >= window.right - 134 * window.toolbarScale and x <= window.right - 86 * window.toolbarScale then
-			window.hideBody = not window.hideBody
-			window.adjusting, window.fadeDragging = false, nil
-			if window.hideBody and showTextInput then window.pendingDraft = inputText; cancelChatInput() end
-			return true
-		elseif x >= window.right - 76 * window.toolbarScale and x <= window.right - 2 * window.toolbarScale then
-			window.adjusting, window.fadeDragging = not window.adjusting, nil
-			return true
-		end
+	local wasHidden = window.hidden
+	if button == 1 and overWindow and y >= window.header and chatShell.pressHeader(window, x, y, 2, true) then
+		window.fadeDragging = nil
+		if not wasHidden and window.hidden and showTextInput then window.pendingDraft = inputText; cancelChatInput() end
+		return true
 	end
 	if button == 1 and window.adjusting and overWindow and y >= window.controlsBottom and y <= window.controlsTop then
 		if y < window.controlsTop - 26 * window.toolbarScale then
@@ -15861,17 +15142,13 @@ function widget:MousePress(x, y, button)
 				window.showTimestamps = not window.showTimestamps
 				state.uiDirty = true; state.scouterLayout()
 			end
-		elseif x >= window.fadeLeft - 4 * window.toolbarScale and x <= window.fadeRight + 4 * window.toolbarScale then
-			window.fadeDragging = true
-			window.transparency = 1 - math.max(0, math.min(1, (x - window.fadeLeft) / (window.fadeRight - window.fadeLeft)))
+		elseif chatShell.pressOpacity(window, x, y) then
 			__spectator_chat_updateTextInputDlist = true
 		end
 		return true
 	end
-	if button == 1 and not window.hideBody and overWindow and S.cornerDirection(x, y, window.left, window.bottom, window.right, window.scale) then
-		local width, height = Spring.GetViewGeometry()
-		window.x, window.y = window.left / width, window.top / height
-		window.resize = S.beginCornerResize(x, y, window.left, window.bottom, window.right, window.scale, width, window.height / window.scale)
+	if button == 1 and not window.hidden and overWindow and S.cornerDirection(x, y, window.left, window.bottom, window.right, window.scale) then
+		chatShell.beginResize(window, x, y, window.heightPixels / window.scale)
 		return true
 	end
 	-- Native input buttons, emoji picker and map-label interactions retain priority.
@@ -15880,10 +15157,10 @@ function widget:MousePress(x, y, button)
 	end
 	if not overWindow then return false end
 	if button ~= 1 then return true end
-	if y >= window.top - window.headerHeight then
+	if y >= window.header then
 		if x >= window.right - 220 * window.toolbarScale and x <= window.right - 144 * window.toolbarScale then
 			window.console, window.source, window.offset, window.followLatest = not window.console, nil, 0, true
-		else window.dragX, window.dragY = x - window.left, y - window.top end
+		else chatShell.pressHeader(window, x, y, 2) end
 	elseif window.scroller and x >= window.scroller.px and x <= window.scroller.sx
 		and y >= window.scroller.py and y <= window.scroller.sy then
 		local offset = window.scroller:press(y)
@@ -15900,16 +15177,13 @@ end
 function widget:MouseMove(x, y, ...)
 	local window = state.scouterWindow
 	if window.fadeDragging then
-		window.transparency = 1 - math.max(0, math.min(1, (x - window.fadeLeft) / (window.fadeRight - window.fadeLeft)))
+		chatShell.move(window, self, x, y)
 		__spectator_chat_updateTextInputDlist = true
 	elseif window.resize then
-		local width = Spring.GetViewGeometry()
-		window.widthUnits, window.heightUnits = S.cornerResize(window.resize, x, y, 320, 100, 440, 180, 10)
-		window.x = S.cornerAnchor(window.resize, window.widthUnits, width)
+		chatShell.move(window, self, x, y, 320, 100, 440, 180, 10)
 		state.scouterLayout()
 	elseif window.dragX then
-		local width, height = Spring.GetViewGeometry()
-		window.x, window.y = S.snapWindow(self, x - window.dragX, y - window.dragY, width, height)
+		chatShell.move(window, self, x, y)
 	elseif window.scroller and window.scroller:isDragging() then
 		local offset = window.scroller:drag(y, true)
 		if offset then window.offset = offset; window.followLatest = offset >= #window.rows - window.visibleRows end
@@ -15918,9 +15192,7 @@ end
 
 function widget:MouseRelease(...)
 	local window = state.scouterWindow
-	window.dragX, window.dragY = nil, nil
-	window.fadeDragging = nil
-	window.resize = nil
+	chatShell.release(window)
 	if window.scroller then window.scroller:drag(0, false) end
 	return window.nativeRelease(self, ...)
 end
@@ -15929,7 +15201,7 @@ function widget:MouseWheel(up)
 	local x, y = Spring.GetMouseState()
 	if not self:IsAbove(x, y) then return false end
 	local window = state.scouterWindow
-	if window.hideBody or window.adjusting and y >= window.controlsBottom then return true end
+	if window.hidden or window.adjusting and y >= window.controlsBottom then return true end
 	state.scouterLayout()
 	window.offset = math.max(0, math.min(window.offset + (up and -1 or 1), #window.rows - window.visibleRows))
 	window.followLatest = window.offset >= #window.rows - window.visibleRows
@@ -15938,7 +15210,7 @@ end
 
 function widget:KeyPress(key, ...)
 	local window = state.scouterWindow
-	if key == 13 or key == 271 then window.hideBody = false end
+	if key == 13 or key == 271 then window.hidden = false end
 	local handled = window.nativeKeyPress(self, key, ...)
 	if (key == 13 or key == 271) and showTextInput and window.pendingDraft then
 		local draft = window.pendingDraft; window.pendingDraft = nil
@@ -15950,8 +15222,8 @@ end
 function widget:GetConfigData()
 	local config = state.scouterWindow.nativeGetConfig(self)
 	config.scouterWindow = { x = state.scouterWindow.x, y = state.scouterWindow.y,
-		width = state.scouterWindow.widthUnits, height = state.scouterWindow.heightUnits,
-		transparency = state.scouterWindow.transparency, showTimestamps = state.scouterWindow.showTimestamps, hideBody = state.scouterWindow.hideBody,
+		width = state.scouterWindow.width, height = state.scouterWindow.height,
+		transparency = 1 - state.scouterWindow.opacity, showTimestamps = state.scouterWindow.showTimestamps, hideBody = state.scouterWindow.hidden,
 		nameMode = state.scouterWindow.nameMode, bold = state.scouterWindow.bold }
 	return config
 end
@@ -15962,11 +15234,11 @@ function widget:SetConfigData(config)
 		state.scouterWindow.bold = config.scouterWindow.bold ~= false
 		state.scouterWindow.x = tonumber(config.scouterWindow.x) or 0.3
 		state.scouterWindow.y = tonumber(config.scouterWindow.y) or 0.85
-		state.scouterWindow.widthUnits = tonumber(config.scouterWindow.width) or 440
-		state.scouterWindow.heightUnits = tonumber(config.scouterWindow.height) or 180
-		state.scouterWindow.transparency = math.max(0, math.min(1, tonumber(config.scouterWindow.transparency) or 0.2))
+		state.scouterWindow.width = tonumber(config.scouterWindow.width) or 440
+		state.scouterWindow.height = tonumber(config.scouterWindow.height) or 180
+		state.scouterWindow.opacity = 1 - math.max(0, math.min(1, tonumber(config.scouterWindow.transparency) or 0.2))
 		state.scouterWindow.showTimestamps = config.scouterWindow.showTimestamps ~= false
-		state.scouterWindow.hideBody = config.scouterWindow.hideBody == true
+		state.scouterWindow.hidden = config.scouterWindow.hideBody == true
 		state.scouterWindow.nameMode = config.scouterWindow.nameMode == "Short" and "Short" or config.scouterWindow.nameMode == "Color" and "Color" or "Full"
 		state.uiDirty = true
 	end
@@ -16377,6 +15649,9 @@ window.showLabels = true
 window.vertical = true
 window.orientationSizes = {}
 local domainOrder = { "Land", "Air", "Sea" }
+local shell = S.windowShell
+local header = { title = "Team armies", titleDrop = 17, buttonDrop = 16 }
+local fade = { left = 66, width = 80, drop = 14 }
 local sides, hits, elapsed = {}, {}, 5
 local drawText = { entries = {}, count = 0, widths = {} }
 local colors, comparisonColors, comparisonNames, comparisonBars = {}, {}, {}, {}
@@ -16654,25 +15929,19 @@ local function layout()
 	window.w = math.min(width, math.max(minWidth, window.width) * window.scale)
 	window.fontSize = S.manualFontSizes.teamArmy or S.scaledFontSize(window.w / window.scale, math.min(height / window.scale, window.height), referenceWidth, 92, 11)
 	window.rowHeight = window.fontSize + 9
-	local toolbarScale = S.toolbarScale(window.scale, window.fontSize, 11, window.w, 360)
-	window.toolbarScale = toolbarScale
 	local rows = #domainOrder
 	if metricBars then
 		if window.vertical then rows = rows + metricCount
 		else rows = math.max(#primaryMetrics, #secondaryMetrics + #mapMetrics + rows) end
 		if allTeams() and #metricBars > 2 then rows = rows + 1 end
 	end
-	window.w = math.min(width, math.max(minWidth, window.width) * window.scale)
-	window.toolbarScale = S.toolbarScale(window.scale, window.fontSize, 11, window.w, 360)
-	toolbarScale = window.toolbarScale
+	local toolbarScale = S.toolbarScale(window.scale, window.fontSize, 11, window.w, 360)
+	window.toolbarScale = toolbarScale
 	local contentHeight = 24 * toolbarScale + (8 + window.rowHeight * rows) * window.scale
 	-- Saved height controls growth above the default height for the current number of rows.
 	local preferredHeight = (32 + 20 * rows + window.height - 92) * window.scale
 	window.h = math.min(height, math.max(contentHeight, preferredHeight))
 	if not window.x then window.x, window.y = (width - window.w) / (2 * width), (height - 8 * window.scale) / height end
-	window.left = math.max(0, math.min(window.x * width, width - window.w))
-	window.top = math.max(window.h, math.min(window.y * height, height))
-	window.right, window.bottom = window.left + window.w, window.top - (window.hidden and 24 * toolbarScale or window.h)
 	selectedPair()
 	local other = window.teamMenu == "left" and window.rightAlly or window.leftAlly
 	if window.choiceSides ~= sides or window.choiceOther ~= other then
@@ -16682,14 +15951,12 @@ local function layout()
 	end
 	window.teamMenuRows = math.min(8, #window.teamChoices)
 	window.menuOffset = math.max(0, math.min(window.menuOffset or 0, #window.teamChoices - window.teamMenuRows))
-	local visibleBottom = window.bottom
-	if window.adjusting then visibleBottom = math.min(visibleBottom, window.top - 126 * toolbarScale) end
-	if window.teamMenu then visibleBottom = math.min(visibleBottom, window.top - (126 + window.teamMenuRows * 18) * toolbarScale) end
-	local dx, dy = S.minimapOffset(window.left, visibleBottom, window.right, window.top, width, height)
-	if not dx then return false end
-	window.left, window.right = window.left + dx, window.right + dx
-	window.top, window.bottom = window.top + dy, window.bottom + dy
-	window.controlsTop, window.controlsBottom = window.top - 24 * toolbarScale, window.top - 126 * toolbarScale
+	local visibleHeight = window.hidden and 24 * toolbarScale or window.h
+	local avoidanceHeight = window.adjusting and 126 * toolbarScale or 0
+	if window.teamMenu then avoidanceHeight = (126 + window.teamMenuRows * 18) * toolbarScale end
+	if not shell.place(window, width, height, window.w, window.h, visibleHeight, avoidanceHeight) then return false end
+	window.controlsTop, window.controlsBottom = window.header, window.top - 126 * toolbarScale
+	shell.adjustBounds(window, fade)
 	local visibleRows = (window.h - 24 * toolbarScale) / window.scale - 8
 	local contentRows = rows * window.rowHeight
 	local viewport = math.max(1, visibleRows - (not window.vertical and contentRows > visibleRows and 12 or 0))
@@ -16697,9 +15964,7 @@ local function layout()
 	window.bodyBottom = window.bottom + (not window.vertical and contentRows > viewport and 16 or 4) * window.scale
 	S.setContentScrollbar(window, not window.vertical, window.left, window.bottom, window.right, window.controlsTop - 3 * window.scale,
 		window.scale, viewport, math.max(0, contentRows - viewport))
-	window.hideLeft, window.hideRight = window.right - 134 * toolbarScale, window.right - 86 * toolbarScale
 	window.adjustLeft, window.adjustRight = window.right - 76 * toolbarScale, window.right - 2 * toolbarScale
-	window.fadeLeft, window.fadeRight = window.left + 66 * toolbarScale, window.left + 146 * toolbarScale
 
 	window.multiTeamScale = math.min(toolbarScale, window.w / 454)
 	window.teamMenuLeft = window.left + (window.teamMenu == "left" and 228 or 342) * window.multiTeamScale
@@ -16785,11 +16050,7 @@ local function drawAdjust(label, font)
 		label("Left: " .. teamName(a), window.left + 280 * rowScale, y, labelSize, "oc")
 		label("Right: " .. teamName(b), window.left + 394 * rowScale, y, labelSize, "oc")
 		drawText.flush()
-		S.drawFontSlider("teamArmy", window.left, window.controlsBottom + 12 * scale, scale, window.fontSize)
-		local sliderY = window.controlsTop - 14 * scale
-		gl.Color(0.4, 0.42, 0.44, 1); gl.Rect(window.fadeLeft, sliderY - scale, window.fadeRight, sliderY + scale)
-		local knob = window.fadeLeft + (window.fadeRight - window.fadeLeft) * window.opacity
-		gl.Color(0.8, 0.82, 0.84, 1); gl.Rect(knob - 2 * scale, sliderY - 4 * scale, knob + 2 * scale, sliderY + 4 * scale)
+		shell.drawSliders(window, "teamArmy", window.controlsBottom + 12 * scale, 4)
 	end
 
 	if window.teamMenu then
@@ -16823,8 +16084,8 @@ function widget:GetTooltip(x, y)
 		if x >= window.left + 162 * window.toolbarScale then return "Switch regular/bold team-army fonts" end
 		return "Team-army background opacity"
 	end
-	if y >= window.top - 24 * window.toolbarScale and x >= window.adjustLeft and x <= window.adjustRight then return "Open/close team-army UI adjustments" end
-	if y >= window.top - 24 * window.toolbarScale then return "Drag to move team armies. Hide/Show keeps the header available." end
+	if y >= window.header and x >= window.adjustLeft and x <= window.adjustRight then return "Open/close team-army UI adjustments" end
+	if y >= window.header then return "Drag to move team armies. Hide/Show keeps the header available." end
 	if S.cornerDirection(x, y, window.left, window.bottom, window.right, window.scale) then return "Drag to resize team armies" end
 	if y >= window.bodyBottom then
 		for index = 1, #domainOrder do
@@ -16838,23 +16099,15 @@ end
 function widget:DrawScreen()
 	if not layoutIfAvailable() then return end
 	S.recordWindow(self, window.left, window.bottom, window.right, window.top)
-	local scale, toolbarScale, draw = window.scale, window.toolbarScale, WG.FlowUI.Draw
+	local scale, draw = window.scale, WG.FlowUI.Draw
 	local font = WG.fonts.getFont(window.bold and "fonts/exo2/Exo2-Bold.ttf" or "fonts/Exo2-Regular.otf", 1, 0.2, 2)
 	if drawText.font ~= font then
 		drawText.font, drawText.widths, drawText.widest = font, {}, nil
 	end
 	local toolbarLabel = drawText.toolbarLabel
 	gl.Texture(false); gl.Color(1, 1, 1, 1)
-	if not window.hidden then S.drawPanelBackground(window.left, window.bottom, window.right, window.top, window.opacity) end
-	S.drawPanelBackground(window.left, window.top - 24 * toolbarScale, window.right, window.top, window.opacity, true)
-	if draw.Button then
-		draw.Button(window.hideLeft, window.top - 22 * toolbarScale, window.hideRight, window.top - 2 * toolbarScale)
-		draw.Button(window.adjustLeft, window.top - 22 * toolbarScale, window.adjustRight, window.top - 2 * toolbarScale)
-	end
-	toolbarLabel("Team armies", window.left + 8 * toolbarScale, window.top - 17 * toolbarScale, S.headerTextSize(toolbarScale, 12))
-	toolbarLabel("Adjust UI", (window.adjustLeft + window.adjustRight) / 2, window.top - 16 * toolbarScale, S.headerTextSize(toolbarScale, 10), "oc")
-	toolbarLabel(window.hidden and "Show" or "Hide", (window.hideLeft + window.hideRight) / 2, window.top - 16 * toolbarScale, S.headerTextSize(toolbarScale, 10), "oc")
-	drawText.flush()
+	shell.drawFrame(window, draw, true)
+	shell.drawHeading(window, header, font)
 	if window.hidden then
 		for _, hit in ipairs(hits) do hit.text = nil end
 		drawAdjust(toolbarLabel, drawText)
@@ -16999,45 +16252,34 @@ function widget:MousePress(x, y, button)
 		elseif x >= window.left + 218 * window.toolbarScale and x <= window.left + 282 * window.toolbarScale then
 			window.showLabels = not window.showLabels
 		elseif x >= window.left + 162 * window.toolbarScale and x <= window.left + 214 * window.toolbarScale then window.bold = not window.bold
-		elseif x >= window.fadeLeft - 4 * window.toolbarScale and x <= window.fadeRight + 4 * window.toolbarScale then
-			window.fadeDragging = true
-			window.opacity = math.max(0, math.min(1, (x - window.fadeLeft) / (window.fadeRight - window.fadeLeft)))
+		else
+			shell.pressOpacity(window, x, y)
 		end
 		return true
 	end
-	local width, height = Spring.GetViewGeometry()
-	if y >= window.top - 24 * window.toolbarScale then
-		if x >= window.hideLeft and x <= window.hideRight then window.hidden, window.adjusting, window.teamMenu = not window.hidden, false, nil
-		elseif x >= window.adjustLeft and x <= window.adjustRight then window.adjusting, window.teamMenu = not window.adjusting, nil
-		else window.dragX, window.dragY = x - window.left, y - window.top end
+	if y >= window.header then
+		shell.pressHeader(window, x, y, 2)
 	elseif S.cornerDirection(x, y, window.left, window.bottom, window.right, window.scale) then
-		window.x, window.y = window.left / width, window.top / height
-		window.resize = S.beginCornerResize(x, y, window.left, window.bottom, window.right, window.scale, width, window.height)
+		shell.beginResize(window, x, y)
 	elseif not window.hidden then S.pressContentScrollbar(window, x, y)
 	end
 	return true
 end
 
 function widget:MouseMove(x, y)
-	local width, height = Spring.GetViewGeometry()
 	if window.teamScroller and window.teamScroller:isDragging() then
 		local offset = window.teamScroller:drag(y, true); if offset then window.menuOffset = offset end
 	elseif S.dragContentScrollbar(window, x, y, true) then return true
-	elseif window.fadeDragging then window.opacity = math.max(0, math.min(1, (x - window.fadeLeft) / (window.fadeRight - window.fadeLeft)))
-	elseif window.dragX then window.x, window.y = S.snapWindow(self, x - window.dragX, y - window.dragY, width, height)
-	elseif window.resize then
-		local start = window.resize
+	else
 		local minWidth, referenceWidth = paneWidths()
-		window.width, window.height = S.cornerResize(start, x, y, minWidth, 92, referenceWidth, 92, 11)
-		window.x = S.cornerAnchor(start, window.width, width)
+		shell.move(window, self, x, y, minWidth, 92, referenceWidth, 92)
 	end
 	layout()
 end
 
 function widget:MouseRelease()
-	window.fadeDragging = nil
 	if window.teamScroller then window.teamScroller:drag(0, false) end
-	window.dragX, window.dragY, window.resize = nil, nil, nil
+	shell.release(window)
 	S.dragContentScrollbar(window, 0, 0, false)
 end
 
@@ -17097,6 +16339,9 @@ local definitions = S.playerModel.definitions(UnitDefs, S.model.definitions(Unit
 local data, rows, apm, expanded = nil, {}, {}, {}
 local hits, hitCount = {}, 0
 local iconGrid = { cells = {}, count = 0 }
+local shell = S.windowShell
+local header = { titleDrop = 17, buttonDrop = 16 }
+local fade = { left = 66, width = 80, drop = 13 }
 
 local function addPlayerHit(left, bottom, right, top, lab, army)
 	hitCount = hitCount + 1
@@ -17323,21 +16568,14 @@ local function layout()
 	end
 	if dirty then rebuild() end
 	panel.heightPixels = requestedHeight
-	panel.left = math.max(0, math.min(panel.x * width, width - panel.widthPixels))
-	panel.top = math.max(panel.heightPixels, math.min(panel.y * height, height))
-	panel.right, panel.bottom = panel.left + panel.widthPixels, panel.top - panel.heightPixels
 	panel.adjustScale = math.min(toolbarScale, panel.widthPixels / 360)
-	panel.controlsTop = panel.top - 24 * toolbarScale
-	panel.controlsBottom = panel.controlsTop - 76 * panel.adjustScale
-	local visibleBottom = panel.hidden and panel.controlsTop or panel.bottom
-	if panel.adjusting then visibleBottom = math.min(visibleBottom, panel.controlsBottom) end
-	local dx, dy = S.minimapOffset(panel.left, visibleBottom, panel.right, panel.top, width, height)
-	if not dx then return false end
-	panel.left, panel.right = panel.left + dx, panel.right + dx
-	panel.top, panel.bottom = panel.top + dy, panel.bottom + dy
-	panel.controlsTop, panel.controlsBottom = panel.controlsTop + dy, panel.controlsBottom + dy
-	panel.fadeLeft, panel.fadeRight, panel.fadeY = panel.left + 66 * panel.adjustScale, panel.left + 146 * panel.adjustScale,
-		panel.controlsTop - 13 * panel.adjustScale
+	local visibleHeight = panel.hidden and 24 * toolbarScale or panel.heightPixels
+	local avoidanceHeight = panel.adjusting and 24 * toolbarScale + 76 * panel.adjustScale or 0
+	if not shell.place(panel, width, height, panel.widthPixels, panel.heightPixels, visibleHeight, avoidanceHeight) then return false end
+	panel.bottom = panel.top - panel.heightPixels
+	panel.controlsTop = panel.header
+	panel.controlsBottom = panel.header - 76 * panel.adjustScale
+	shell.adjustBounds(panel, fade, panel.adjustScale)
 	local available = (panel.heightPixels - 24 * toolbarScale) / panel.scale - 8
 	local hasUnitScrollbar = not panel.vertical and panel.unitScroll.maximum > 0
 	panel.viewport = math.max(1, available - (hasUnitScrollbar and 12 or 0))
@@ -17530,8 +16768,17 @@ local function playerHitAt(x, y)
 	end
 end
 
-local function toolbarText(value, x, y, size, align, neutral)
-	text(value, x, y, size * panel.toolbarScale / panel.scale, align, neutral)
+function header.drawTitle(titleFont, x, y, scale)
+	if data and panel.nameMode == "Color" then return end
+	local title = panel.name or "Player"
+	if panel.nameMode == "Short" then title = S.shortPlayerName(title, "") end
+	local size = math.min(S.headerTextSize(scale, 12), (panel.widthPixels / scale - 150) / math.max(1, titleFont:GetTextWidth(title)))
+	if data then
+		local r, g, b = Spring.GetTeamColor(data.team)
+		titleFont:SetTextColor(r, g, b, 1)
+	end
+	titleFont:Print(title, x, y, size * scale, "o")
+	titleFont:SetTextColor(1, 1, 1, 1)
 end
 
 local function drawAdjust()
@@ -17567,9 +16814,7 @@ local function drawAdjust()
 			draw.Button(toggleLeft + 44 * scale, toggleY - 9 * scale, toggleLeft + 80 * scale, toggleY + 9 * scale)
 			label(BAR.I18N(panel.vertical and "ui.scouter.menu_on" or "ui.scouter.menu_off"), toggleLeft + 62 * scale, toggleY - 4 * scale, 9, "oc")
 		end
-		gl.Color(0.4, 0.42, 0.44, 1); gl.Rect(panel.fadeLeft, panel.fadeY - scale, panel.fadeRight, panel.fadeY + scale)
-		local knob = panel.fadeLeft + (panel.fadeRight - panel.fadeLeft) * panel.opacity
-		gl.Color(0.8, 0.82, 0.84, 1); gl.Rect(knob - 2 * scale, panel.fadeY - 4 * scale, knob + 2 * scale, panel.fadeY + 4 * scale)
+		shell.drawOpacity(panel, scale, 4)
 	end
 	gl.Color(1, 1, 1, 1)
 end
@@ -17592,26 +16837,14 @@ function widget:DrawScreen()
 	local bottom = panel.hidden and panel.controlsTop or panel.bottom
 	S.recordWindow(self, panel.left, bottom, panel.right, panel.top)
 	gl.Texture(false); gl.Color(1, 1, 1, 1)
-	if not panel.hidden then S.drawPanelBackground(panel.left, bottom, panel.right, panel.top, panel.opacity) end
-	S.drawPanelBackground(panel.left, panel.controlsTop, panel.right, panel.top, panel.opacity, true)
+	shell.drawFrame(panel, draw, true)
 	if data and panel.nameMode == "Color" then
 		local r, g, b = Spring.GetTeamColor(data.team)
 		gl.Color(r, g, b, 1)
 		gl.Rect(panel.left + 8 * toolbarScale, panel.top - 18 * toolbarScale,
 			panel.left + 20 * toolbarScale, panel.top - 6 * toolbarScale)
-		gl.Color(1, 1, 1, 1)
-	else
-		local title = panel.name or "Player"
-		if panel.nameMode == "Short" then title = S.shortPlayerName(title, "") end
-		local titleSize = math.min(S.headerTextSize(toolbarScale, 12), (panel.widthPixels / toolbarScale - 150) / math.max(1, font:GetTextWidth(title)))
-		toolbarText(title, panel.left + 8 * toolbarScale, panel.top - 17 * toolbarScale, titleSize)
 	end
-	if draw and draw.Button then
-		draw.Button(panel.right - 134 * toolbarScale, panel.top - 22 * toolbarScale, panel.right - 86 * toolbarScale, panel.top - 2 * toolbarScale)
-		draw.Button(panel.right - 76 * toolbarScale, panel.top - 22 * toolbarScale, panel.right - 2 * toolbarScale, panel.top - 2 * toolbarScale)
-	end
-	toolbarText(panel.hidden and "Show" or "Hide", panel.right - 110 * toolbarScale, panel.top - 16 * toolbarScale, S.headerTextSize(toolbarScale, 10), "oc", true)
-	toolbarText("Adjust UI", panel.right - 39 * toolbarScale, panel.top - 16 * toolbarScale, S.headerTextSize(toolbarScale, 10), "oc", true)
+	shell.drawHeading(panel, header, font)
 	hitCount = 0
 	if panel.hidden then finishPlayerHits(); drawAdjust(); return end
 	local bodyTop = panel.controlsTop - 4 * scale
@@ -17746,7 +16979,6 @@ function widget:MousePress(x, y, button)
 	if not over then return false end
 	if button ~= 1 then return true end
 	local scale = panel.scale
-	local toolbarScale = panel.toolbarScale
 	if panel.adjusting and x >= panel.left and x <= panel.right and y >= panel.controlsBottom and y <= panel.controlsTop then
 		local adjustScale = panel.adjustScale
 		if y < panel.controlsTop - 26 * adjustScale then
@@ -17758,24 +16990,15 @@ function widget:MousePress(x, y, button)
 			layout()
 		elseif x >= panel.left + 318 * adjustScale and x <= panel.left + 354 * adjustScale then setPlayerVertical(not panel.vertical)
 		elseif x >= panel.left + 162 * adjustScale and x <= panel.left + 242 * adjustScale then panel.bold, dirty = not panel.bold, true
-		elseif x >= panel.fadeLeft - 4 * adjustScale and x <= panel.fadeRight + 4 * adjustScale then
-			panel.fadeDragging = true
-			panel.opacity = math.max(0, math.min(1, (x - panel.fadeLeft) / (panel.fadeRight - panel.fadeLeft)))
+		else
+			shell.pressOpacity(panel, x, y, nil, adjustScale)
 		end
 		return true
 	end
-	if y >= panel.controlsTop then
-		if x >= panel.right - 134 * toolbarScale and x <= panel.right - 86 * toolbarScale then panel.hidden, panel.adjusting = not panel.hidden, false
-		elseif x >= panel.right - 76 * toolbarScale and x <= panel.right - 2 * toolbarScale then panel.adjusting = not panel.adjusting
-		else
-			local width, height = Spring.GetViewGeometry()
-			panel.dragX, panel.dragY = x - panel.left, y - panel.top
-		end
+	if y >= panel.header then
+		shell.pressHeader(panel, x, y, 2)
 	elseif S.cornerDirection(x, y, panel.left, panel.bottom, panel.right, scale) then
-		local width, height = Spring.GetViewGeometry()
-		panel.x = panel.left / width
-		panel.y = panel.top / height
-		panel.resize = S.beginCornerResize(x, y, panel.left, panel.bottom, panel.right, panel.scale, width, panel.height)
+		shell.beginResize(panel, x, y)
 	elseif S.pressContentScrollbar(panel.scrollTarget, x, y) then return true
 	else
 		local hit = playerHitAt(x, y)
@@ -17789,21 +17012,19 @@ function widget:MousePress(x, y, button)
 end
 
 function widget:MouseMove(x, y)
-	if panel.fadeDragging then panel.opacity = math.max(0, math.min(1, (x - panel.fadeLeft) / (panel.fadeRight - panel.fadeLeft)))
-	elseif panel.resize then
-		local start = panel.resize
+	if panel.resize then
 		local minWidth, referenceWidth = playerPaneWidths()
-		panel.width, panel.height = S.cornerResize(start, x, y, minWidth, 220, referenceWidth, 360, PLAYER_FONT_BASE, true)
-		panel.x = S.cornerAnchor(start, panel.width, Spring.GetViewGeometry())
+		shell.move(panel, self, x, y, minWidth, 220, referenceWidth, 360, PLAYER_FONT_BASE, true)
 		layout()
-	elseif panel.dragX then
-		local width, height = Spring.GetViewGeometry(); panel.x, panel.y = S.snapWindow(self, x - panel.dragX, y - panel.dragY, width, height)
-	else S.dragContentScrollbar(panel.scrollTarget, x, y, true) end
+	elseif panel.fadeDragging or panel.dragX then
+		shell.move(panel, self, x, y)
+	else
+		S.dragContentScrollbar(panel.scrollTarget, x, y, true)
+	end
 end
 
 function widget:MouseRelease()
-	panel.dragX, panel.dragY, panel.resize = nil, nil, nil
-	panel.fadeDragging = nil
+	shell.release(panel)
 	if panel.scrollTarget then S.dragContentScrollbar(panel.scrollTarget, 0, 0, false) end
 end
 
@@ -17852,39 +17073,39 @@ end
 S.factories.events = function(widget)
 	local window = { x = 0.015, y = 0.72, width = 300, height = 220, offset = 0, lines = {}, opacity = 0.8 }
 	local font, fontSize
-local function wrapMessage(message, maxWidth)
-	local lines, line = {}, ""
-	local measure = font and function(s) return font:GetTextWidth(s) end or gl.GetTextWidth
-	for word in message:gsub("\255...", ""):gmatch("%S+") do
-		local joined = line == "" and word or line .. " " .. word
-		if measure(joined) * (fontSize - 1) <= maxWidth then
-			line = joined
-		else
-			if line ~= "" then lines[#lines + 1], line = line, "" end
-			for character in word:gmatch("[\1-\127\194-\244][\128-\191]*") do
-				if line ~= "" and measure(line .. character) * (fontSize - 1) > maxWidth then
-					lines[#lines + 1], line = line, ""
+	local function wrapMessage(message, maxWidth)
+		local lines, line = {}, ""
+		local measure = font and function(s) return font:GetTextWidth(s) end or gl.GetTextWidth
+		for word in message:gsub("\255...", ""):gmatch("%S+") do
+			local joined = line == "" and word or line .. " " .. word
+			if measure(joined) * (fontSize - 1) <= maxWidth then
+				line = joined
+			else
+				if line ~= "" then lines[#lines + 1], line = line, "" end
+				for character in word:gmatch("[\1-\127\194-\244][\128-\191]*") do
+					if line ~= "" and measure(line .. character) * (fontSize - 1) > maxWidth then
+						lines[#lines + 1], line = line, ""
+					end
+					line = line .. character
 				end
-				line = line .. character
 			end
 		end
+		if line ~= "" then lines[#lines + 1] = line end
+		return lines
 	end
-	if line ~= "" then lines[#lines + 1] = line end
-	return lines
-end
 
-local function timestamp(frame)
-	local seconds = math.floor(frame / Game.gameSpeed)
-	return string.format("%02d:%02d", math.floor(seconds / 60), seconds % 60)
-end
+	local function timestamp(frame)
+		local seconds = math.floor(frame / Game.gameSpeed)
+		return string.format("%02d:%02d", math.floor(seconds / 60), seconds % 60)
+	end
 
-local function eventColor(event)
-	if event.kind == "commander_died" then font:SetTextColor(0.95, 0.45, 0.40, 1)
-	elseif event.kind == "commander_selfd" then font:SetTextColor(1, 0.65, 0.25, 1)
-	elseif event.kind == "commander_resurrected" then font:SetTextColor(0.9, 0.5, 1, 1)
-	elseif event.kind == "started" or event.kind == "construction" then font:SetTextColor(0.35, 0.95, 0.45, 1)
-	else font:SetTextColor(0.96, 0.85, 0.4, 1) end
-end
+	local function eventColor(event)
+		if event.kind == "commander_died" then font:SetTextColor(0.95, 0.45, 0.40, 1)
+		elseif event.kind == "commander_selfd" then font:SetTextColor(1, 0.65, 0.25, 1)
+		elseif event.kind == "commander_resurrected" then font:SetTextColor(0.9, 0.5, 1, 1)
+		elseif event.kind == "started" or event.kind == "construction" then font:SetTextColor(0.35, 0.95, 0.45, 1)
+		else font:SetTextColor(0.96, 0.85, 0.4, 1) end
+	end
 
 
 	local function headerMetrics(width, height)
@@ -17897,25 +17118,6 @@ end
 	function widget:GetHeaderTextScale()
 		local _, _, _, _, toolbarScale = headerMetrics(Spring.GetViewGeometry())
 		return toolbarScale
-	end
-
-	local function layout()
-		local width, height = Spring.GetViewGeometry()
-		local scale, w, h, size, toolbarScale = headerMetrics(width, height)
-		fontSize = size
-		local left = math.max(0, math.min(width - w, window.x * width))
-		local top = math.max(h, math.min(height, window.y * height))
-		local visibleHeight = window.hidden and 24 * toolbarScale or h
-		local adjustHeight = window.adjusting and 52 * toolbarScale or 0
-		local dx, dy = S.eventWindowOffset(left, top - math.max(visibleHeight, 24 * toolbarScale + adjustHeight), left + w, top, width, height)
-		if not dx then return false end
-		window.left, window.top = left + dx, top + dy
-		window.right, window.bottom = window.left + w, window.top - visibleHeight
-		window.scale, window.toolbarScale = scale, toolbarScale
-		window.header = window.top - 24 * toolbarScale
-		window.contentTop = window.header - adjustHeight
-		window.fadeLeft, window.fadeRight = window.left + 66 * toolbarScale, window.left + 146 * toolbarScale
-		return true
 	end
 
 	local function rebuildLines()
@@ -17961,105 +17163,28 @@ end
 		font:End()
 	end
 
-	function widget:IsAbove(x, y)
-		return layout() and x >= window.left and x <= window.right and y >= math.min(window.bottom, window.contentTop) and y <= window.top
-	end
-
-	function widget:DrawScreen()
-		if not layout() then return end
-		S.recordWindow(self, window.left, math.min(window.bottom, window.contentTop), window.right, window.top)
-		font = WG.fonts.getFont("fonts/exo2/Exo2-Bold.ttf", 1, 0.2, 2)
-		local scale, toolbarScale, draw = window.scale, window.toolbarScale, WG.FlowUI.Draw
-		gl.Texture(false)
-		gl.Color(1, 1, 1, 1)
-		if not window.hidden then S.drawPanelBackground(window.left, window.bottom, window.right, window.top, window.opacity) end
-		S.drawPanelBackground(window.left, window.header, window.right, window.top, window.opacity, true)
-		draw.Button(window.right - 134 * toolbarScale, window.top - 22 * toolbarScale, window.right - 86 * toolbarScale, window.top - 2 * toolbarScale)
-		draw.Button(window.right - 76 * toolbarScale, window.top - 22 * toolbarScale, window.right - 2 * toolbarScale, window.top - 2 * toolbarScale)
-		if window.adjusting then
-			S.drawPanelBackground(window.left, window.contentTop, window.right, window.header, window.opacity, true)
-			S.drawFontSlider("events", window.left, window.contentTop + 12 * toolbarScale, toolbarScale, fontSize)
-			local y = window.header - 14 * toolbarScale
-			gl.Color(0.4, 0.42, 0.44, 1)
-			gl.Rect(window.fadeLeft, y - toolbarScale, window.fadeRight, y + toolbarScale)
-			local knob = window.fadeLeft + (window.fadeRight - window.fadeLeft) * window.opacity
-			gl.Color(0.8, 0.82, 0.84, 1)
-			gl.Rect(knob - 2 * toolbarScale, y - 4 * toolbarScale, knob + 2 * toolbarScale, y + 4 * toolbarScale)
-		end
-		font:Begin()
-		font:SetOutlineColor(0, 0, 0, 1)
-		font:SetTextColor(1, 1, 1, 1)
-		local title = BAR.I18N("ui.scouter.events", { default = "Scouter Events" })
-		local titleSize = math.min(12 * toolbarScale, (window.right - window.left - 146 * toolbarScale)
-			/ math.max(1, font:GetTextWidth(title)))
-		font:Print(title, window.left + 8 * toolbarScale, window.top - 17 * toolbarScale, titleSize, "o")
-		font:Print(BAR.I18N("ui.scouter.adjust_ui", { default = "Adjust UI" }),
-			window.right - 39 * toolbarScale, window.top - 17 * toolbarScale, S.headerTextSize(toolbarScale, 10) * toolbarScale, "oc")
-		if window.adjusting then
-			font:Print(BAR.I18N("ui.scouter.opacity", { default = "Opacity" }),
-				window.left + 8 * toolbarScale, window.header - 18 * toolbarScale, 10 * toolbarScale, "o")
-		end
-		font:Print(BAR.I18N(window.hidden and "ui.scouter.show" or "ui.scouter.hide", { default = window.hidden and "Show" or "Hide" }),
-			window.right - 110 * toolbarScale, window.top - 17 * toolbarScale, S.headerTextSize(toolbarScale, 10) * toolbarScale, "oc")
-		font:End()
-		if not window.hidden then
+	S.attachWindowShell(widget, window, {
+		key = "events", titleKey = "events", title = "Scouter Events",
+		titleDrop = 17, adjustEdge = 2, adjustHeight = 52, fontSliderDrop = 40, opacityLabelDrop = 18,
+		bodyBehindHeader = true, adjustBackground = true, collapseToHeader = true,
+		scrollbar = true, offset = S.eventWindowOffset,
+		fade = { left = 66, width = 80, drop = 14, knobHeight = 4 },
+		resize = { minWidth = 260, minHeight = 120, width = 300, height = 220 },
+		measure = function(width, height)
+			local scale, w, h, size, toolbarScale = headerMetrics(width, height)
+			fontSize = size
+			return scale, w, h, toolbarScale, size
+		end,
+		getFont = function()
+			font = WG.fonts.getFont("fonts/exo2/Exo2-Bold.ttf", 1, 0.2, 2)
+			return font
+		end,
+		drawContent = function(self)
 			rebuildLines()
-			S.cachedPaint(self.paintCache, "eventRows", window.paintRows, font, scale, window.lines,
+			S.cachedPaint(self.paintCache, "eventRows", window.paintRows, font, window.scale, window.lines,
 				window.rows, window.offset, window.left, window.contentTop, window.titleWidth, fontSize)
-		end
-		font:SetTextColor(1, 1, 1, 1)
-		gl.Color(1, 1, 1, 1)
-		if not window.hidden then
-			S.drawContentScrollbar(window)
-			S.drawCornerGrips(window.left, window.bottom, window.right, scale)
-		end
-	end
-
-	local function setOpacity(x)
-		local fraction = (x - window.fadeLeft) / (window.fadeRight - window.fadeLeft)
-		window.opacity = math.max(0, math.min(1, fraction))
-	end
-
-	function widget:MousePress(x, y, button)
-		if button ~= 1 or not self:IsAbove(x, y) then return false end
-		if y >= window.header then
-			local scale = window.toolbarScale
-			if x >= window.right - 134 * scale and x <= window.right - 86 * scale then
-				window.hidden, window.adjusting = not window.hidden, false
-			elseif x >= window.right - 76 * scale and x <= window.right - 2 * scale then
-				window.adjusting = not window.adjusting
-			else
-				window.dragX, window.dragY = x - window.left, y - window.top
-			end
-		elseif window.adjusting and y >= window.contentTop then
-			if x >= window.fadeLeft - 4 * window.toolbarScale and x <= window.fadeRight + 4 * window.toolbarScale then
-				window.fadeDragging = true
-				setOpacity(x)
-			end
-		elseif not window.hidden and S.cornerDirection(x, y, window.left, window.bottom, window.right, window.scale) then
-			local width, height = Spring.GetViewGeometry()
-			window.x, window.y = window.left / width, window.top / height
-			window.resize = S.beginCornerResize(x, y, window.left, window.bottom, window.right, window.scale, width, window.height)
-		elseif not window.hidden then S.pressContentScrollbar(window, x, y)
-		end
-		return true
-	end
-
-	function widget:MouseMove(x, y)
-		local width, height = Spring.GetViewGeometry()
-		if window.fadeDragging then setOpacity(x); return true end
-		if S.dragContentScrollbar(window, x, y, true) then return true end
-		if window.dragX then window.x, window.y = S.snapWindow(self, x - window.dragX, y - window.dragY, width, height)
-		elseif window.resize then
-			window.width, window.height = S.cornerResize(window.resize, x, y, 260, 120, 300, 220, 11)
-			window.x = S.cornerAnchor(window.resize, window.width, width)
-		end
-	end
-
-	function widget:MouseRelease()
-		window.dragX, window.dragY, window.resize, window.fadeDragging = nil, nil, nil, nil
-		S.dragContentScrollbar(window, 0, 0, false)
-	end
+		end,
+	})
 
 	function widget:MouseWheel(up)
 		local x, y = Spring.GetMouseState()
@@ -18067,17 +17192,6 @@ end
 		rebuildLines()
 		window.offset = math.max(0, math.min(window.offset + (up and 1 or -1), #window.lines - window.rows))
 		return true
-	end
-
-	function widget:GetConfigData()
-		return { x = window.x, y = window.y, width = window.width, height = window.height, hidden = window.hidden, opacity = window.opacity }
-	end
-
-	function widget:SetConfigData(data)
-		window.x, window.y = tonumber(data.x) or window.x, tonumber(data.y) or window.y
-		window.width, window.height = math.max(260, tonumber(data.width) or 300), math.max(120, tonumber(data.height) or 220)
-		window.hidden = data.hidden == true
-		window.opacity = math.max(0, math.min(1, tonumber(data.opacity) or 0.8))
 	end
 end
 
@@ -18094,26 +17208,10 @@ S.factories.replay = function(widget)
 		return BAR.I18N("ui.scouter." .. key, { default = fallback })
 	end
 
-	local function layout()
-		local width, height = Spring.GetViewGeometry()
-		local scale = math.min(Spring.GetConfigFloat("ui_scale", 1), width / 340, height / 166)
-		local content = (window.hidden and 0 or 92) + (window.adjusting and 44 or 0)
-		local w, h = 340 * scale, (24 + content) * scale
-		local left = math.max(0, math.min(width - w, window.x * width))
-		local top = math.max(h, math.min(height, window.y * height))
-		local dx, dy = S.minimapOffset(left, top - h, left + w, top, width, height)
-		if not dx then return false end
-		window.left, window.top, window.scale = left + dx, top + dy, scale
-		window.right, window.bottom = window.left + w, window.top - h
-		window.header = window.top - 24 * scale
-		window.body = window.header - (window.adjusting and 44 * scale or 0)
-		return true
-	end
-
 	local function speedPosition(index)
 		local scale = window.scale
 		return window.left + (8 + ((index - 1) % 5) * 65) * scale,
-			window.body - (29 + math.floor((index - 1) / 5) * 27) * scale
+			window.contentTop - (29 + math.floor((index - 1) / 5) * 27) * scale
 	end
 
 	function window.paintPresets(button, left, right, body, scale)
@@ -18125,130 +17223,62 @@ S.factories.replay = function(widget)
 		button(left + 8 * scale, body - 85 * scale, right - 8 * scale, body - 61 * scale)
 	end
 
-	function widget:IsAbove(x, y)
-		return layout() and x >= window.left and x <= window.right and y >= window.bottom and y <= window.top
-	end
-
-	function widget:DrawScreen()
-		if not layout() then return end
-		S.recordWindow(self, window.left, window.bottom, window.right, window.top)
+	local function drawLabels(font)
 		local scale = window.scale
-		local draw = WG.FlowUI.Draw
-		local font = WG.fonts.getFont("fonts/exo2/Exo2-Bold.ttf")
-		local wantedSpeed, _, paused = Spring.GetGameSpeed()
 		local size = (S.manualFontSizes.replay or 12) * scale
-		local function printText(value, x, y, maxWidth, fontSize, center)
-			font:Print(value, x, y, math.min(fontSize, maxWidth / math.max(1, font:GetTextWidth(value))), center and "oc" or "o")
+		local wantedSpeed, _, paused = Spring.GetGameSpeed()
+		for index, speed in ipairs(speeds) do
+			local x, y = speedPosition(index)
+			if speed == wantedSpeed then font:SetTextColor(0.5, 1, 0.5, 1)
+			else font:SetTextColor(1, 1, 1, 1) end
+			local width = math.max(1, font:GetTextWidth(labels[index]))
+			font:Print(labels[index], x + 29.5 * scale, y + 7 * scale, math.min(size, 53 * scale / width), "oc")
 		end
-
-		if window.bottom < window.header then
-			S.drawPanelBackground(window.left, window.bottom, window.right, window.header, window.opacity)
-		end
-		S.drawPanelBackground(window.left, window.header, window.right, window.top, window.opacity, true)
-		draw.Button(window.right - 134 * scale, window.header + 2 * scale, window.right - 86 * scale, window.top - 2 * scale)
-		draw.Button(window.right - 76 * scale, window.header + 2 * scale, window.right - 2 * scale, window.top - 2 * scale)
-		if window.adjusting then
-			S.drawFontSlider("replay", window.left, window.header - 12 * scale, scale, 12)
-			local x, y = window.left + 100 * scale, window.header - 32 * scale
-			gl.Color(0.4, 0.42, 0.44, 1)
-			gl.Rect(x, y - scale, x + 102 * scale, y + scale)
-			x = x + 102 * scale * window.opacity
-			gl.Color(0.8, 0.82, 0.84, 1)
-			gl.Rect(x - 2 * scale, y - 5 * scale, x + 2 * scale, y + 5 * scale)
-		end
-		if not window.hidden then
-			local flow = WG.FlowUI
-			S.cachedPaint(self.paintCache, "replayPresets", window.paintPresets, draw.Button,
-				window.left, window.right, window.body, scale,
-				flow.vsx, flow.vsy, flow.buttonPadding, flow.elementCorner, flow.opacity)
-		end
-
-		gl.Color(1, 1, 1, 1)
-		font:Begin()
-		font:SetOutlineColor(0, 0, 0, 1)
 		font:SetTextColor(1, 1, 1, 1)
-		printText(label("replay_controls", "Replay Controls"), window.left + 8 * scale, window.top - 16 * scale, 190 * scale, 12 * scale)
-		printText(window.hidden and label("show", "Show") or label("hide", "Hide"), window.right - 110 * scale,
-			window.top - 16 * scale, 44 * scale, 10 * scale, true)
-		printText(label("adjust_ui", "Adjust UI"), window.right - 39 * scale, window.top - 16 * scale, 68 * scale, 10 * scale, true)
-		if window.adjusting then
-			printText(label("opacity", "Opacity"), window.left + 8 * scale, window.header - 35 * scale, 86 * scale, 10 * scale)
-		end
-		if not window.hidden then
-			for index, speed in ipairs(speeds) do
-				local x, y = speedPosition(index)
-				if speed == wantedSpeed then font:SetTextColor(0.5, 1, 0.5, 1)
-				else font:SetTextColor(1, 1, 1, 1) end
-				printText(labels[index], x + 29.5 * scale, y + 7 * scale, 53 * scale, size, true)
-			end
-			font:SetTextColor(1, 1, 1, 1)
-			local playback = Spring.GetGameFrame() <= 1 and label("replay_skip", "Skip")
-				or (paused and label("replay_resume", "Resume") or label("replay_pause", "Pause"))
-			printText(playback, window.left + 170 * scale, window.body - 78 * scale, 306 * scale, size, true)
-		end
-		font:End()
+		local playback = Spring.GetGameFrame() <= 1 and label("replay_skip", "Skip")
+			or (paused and label("replay_resume", "Resume") or label("replay_pause", "Pause"))
+		local width = math.max(1, font:GetTextWidth(playback))
+		font:Print(playback, window.left + 170 * scale, window.contentTop - 78 * scale, math.min(size, 306 * scale / width), "oc")
 	end
 
-	local function setOpacity(x)
-		window.opacity = math.max(0, math.min(1, ((x - window.left) / window.scale - 100) / 102))
-	end
-
-	function widget:MousePress(x, y, button)
-		if button ~= 1 or not self:IsAbove(x, y) then return false end
+	local function pressContent(x, y)
 		local scale = window.scale
-		if y >= window.header then
-			if x >= window.right - 76 * scale then
-				window.adjusting = not window.adjusting
-			elseif x >= window.right - 134 * scale and x <= window.right - 86 * scale then
-				window.hidden, window.adjusting = not window.hidden, false
-			else
-				window.dragX, window.dragY = x - window.left, y - window.top
-			end
-		elseif window.adjusting and y >= window.body then
-			local localX, localY = (x - window.left) / scale, (window.header - y) / scale
-			if localX >= 96 and localX <= 206 and math.abs(localY - 32) <= 8 then
-				window.fadeDragging = true
-				setOpacity(x)
-			end
-		elseif not window.hidden then
-			for index, command in ipairs(commands) do
-				local left, bottom = speedPosition(index)
-				if x >= left and x <= left + 59 * scale and y >= bottom and y <= bottom + 23 * scale then
-					Spring.SendCommands(command)
-					return true
-				end
-			end
-			if x >= window.left + 8 * scale and x <= window.right - 8 * scale
-				and y >= window.body - 85 * scale and y <= window.body - 61 * scale then
-				local _, _, paused = Spring.GetGameSpeed()
-				Spring.SendCommands(Spring.GetGameFrame() <= 1 and "skip 1" or (paused and "pause 0" or "pause 1"))
+		for index, command in ipairs(commands) do
+			local left, bottom = speedPosition(index)
+			if x >= left and x <= left + 59 * scale and y >= bottom and y <= bottom + 23 * scale then
+				Spring.SendCommands(command)
+				return true
 			end
 		end
-		return true
-	end
-
-	function widget:MouseMove(x, y)
-		if window.fadeDragging then
-			setOpacity(x)
-		elseif window.dragX then
-			local width, height = Spring.GetViewGeometry()
-			window.x, window.y = S.snapWindow(self, x - window.dragX, y - window.dragY, width, height)
+		if x >= window.left + 8 * scale and x <= window.right - 8 * scale
+			and y >= window.contentTop - 85 * scale and y <= window.contentTop - 61 * scale then
+			local _, _, paused = Spring.GetGameSpeed()
+			Spring.SendCommands(Spring.GetGameFrame() <= 1 and "skip 1" or (paused and "pause 0" or "pause 1"))
 		end
 	end
 
-	function widget:MouseRelease()
-		window.dragX, window.dragY, window.fadeDragging = nil, nil, nil
-	end
-
-	function widget:GetConfigData()
-		return { x = window.x, y = window.y, hidden = window.hidden, opacity = window.opacity }
-	end
-
-	function widget:SetConfigData(data)
-		window.x, window.y = tonumber(data.x) or 0.50, tonumber(data.y) or 0.75
-		window.hidden = data.hidden == true
-		window.opacity = math.max(0, math.min(1, tonumber(data.opacity) or 0.7))
-	end
+	S.attachWindowShell(widget, window, {
+		key = "replay", titleKey = "replay_controls", title = "Replay Controls",
+		titleDrop = 16, titleWidth = 190, fitButtons = true,
+		adjustEdge = 0, adjustHeight = 44, fontSliderDrop = 12, opacityLabelDrop = 35, resetPosition = true,
+		fade = { left = 100, width = 102, drop = 32, knobHeight = 5, hitHeight = 8 },
+		measure = function(width, height)
+			local scale = math.min(Spring.GetConfigFloat("ui_scale", 1), width / 340, height / 166)
+			local content = (window.hidden and 0 or 92) + (window.adjusting and 44 or 0)
+			return scale, 340 * scale, (24 + content) * scale, scale, 12
+		end,
+		getFont = function()
+			return WG.fonts.getFont("fonts/exo2/Exo2-Bold.ttf")
+		end,
+		drawControls = function(draw)
+			local flow = WG.FlowUI
+			S.cachedPaint(widget.paintCache, "replayPresets", window.paintPresets, draw.Button,
+				window.left, window.right, window.contentTop, window.scale,
+				flow.vsx, flow.vsy, flow.buttonPadding, flow.elementCorner, flow.opacity)
+		end,
+		drawLabels = drawLabels,
+		pressContent = pressContent,
+	})
 end
 
 S.factories.vote = function(widget)
@@ -18299,7 +17329,8 @@ local votesCountYes = 0
 local votesCountNo = 0
 local minimized = false
 local voteStartTime -- when the host last said the vote runs: the fallback timeout counts from it
-local positionX, positionY, dragX, dragY, minimapRevision, minimapBlocked
+local positionX, positionY, minimapRevision, minimapBlocked
+local shell, voteWindow = S.windowShell, {}
 
 local function isTeamPlayer(playerName)
 	local players = Spring.GetPlayerList()
@@ -18409,12 +17440,14 @@ local function StartVote(name) -- when called without params its just to refresh
 
 		xpos = math.max(width / 2, math.min(vsx - width / 2, positionX and positionX * vsx + width / 2 or xpos))
 		ypos = math.max(height / 2, math.min(vsy - height / 2, positionY and positionY * vsy - height / 2 or ypos))
-		local dx, dy = S.minimapOffset(xpos - width / 2, ypos - height / 2, xpos + width / 2, ypos + height / 2, vsx, vsy)
-		minimapBlocked, minimapRevision = not dx, S.minimap.revision
-		if dx then xpos, ypos = xpos + dx, ypos + dy end
+		local left, bottom, right, top = xpos - width / 2, ypos - height / 2, xpos + width / 2, ypos + height / 2
+		local placedLeft, placedBottom, placedRight, placedTop = shell.avoidMinimap(left, bottom, right, top, vsx, vsy)
+		minimapBlocked, minimapRevision = not placedLeft, S.minimap.revision
+		if placedLeft then xpos, ypos = placedLeft + width / 2, placedTop - height / 2 end
 		hovered = nil
 
-		windowArea = { xpos - (width / 2), ypos - (height / 2), xpos + (width / 2), ypos + (height / 2) }
+		windowArea = placedLeft and { placedLeft, placedBottom, placedRight, placedTop } or { left, bottom, right, top }
+		voteWindow.left, voteWindow.top = windowArea[1], windowArea[4]
 		closeButtonArea = {
 			(xpos + (width / 2)) - (height / 2),
 			ypos + mathFloor(height / 6),
@@ -19031,7 +18064,7 @@ end
 function widget:MousePress(x, y, button)
 	if button ~= 1 or not self:IsAbove(x, y) then return false end
 	if not buttonAt(x, y) then
-		dragX, dragY = x - windowArea[1], y - windowArea[4]
+		shell.beginDrag(voteWindow, x, y)
 		return true
 	end
 	if voteDlist and eligibleToVote and not voteEndText and button == 1 then
@@ -19054,14 +18087,14 @@ function widget:MousePress(x, y, button)
 end
 
 function widget:MouseMove(x, y)
-	if dragX and voteDlist then
-		positionX, positionY = S.snapWindow(self, x - dragX, y - dragY, vsx, vsy)
+	if voteWindow.dragX and voteDlist then
+		positionX, positionY = shell.moveDrag(voteWindow, self, x, y, vsx, vsy)
 		StartVote()
 	end
 end
 
 function widget:MouseRelease()
-	dragX, dragY = nil, nil
+	shell.release(voteWindow)
 end
 
 function widget:GetConfigData()

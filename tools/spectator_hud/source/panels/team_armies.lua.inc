@@ -1,0 +1,689 @@
+S.factories.teamArmy = function(widget)
+local window = { width = 480, height = 92, hidden = false, fontSize = 11, bold = true,
+	opacity = Spring.GetConfigFloat("ui_opacity", 0.7) }
+window.showMetrics = S.preferences.teamBarsEnabled ~= false
+window.showLabels = true
+window.vertical = true
+window.orientationSizes = {}
+local domainOrder = { "Land", "Air", "Sea" }
+local shell = S.windowShell
+local header = { title = "Team armies", titleDrop = 17, buttonDrop = 16 }
+local fade = { left = 66, width = 80, drop = 14 }
+local sides, hits, elapsed = {}, {}, 5
+local drawText = { entries = {}, count = 0, widths = {} }
+local colors, comparisonColors, comparisonNames, comparisonBars = {}, {}, {}, {}
+
+function drawText:GetTextWidth(value)
+	local width = self.widths[value]
+	if width == nil then
+		width = self.font:GetTextWidth(value)
+		self.widths[value] = width
+	end
+	return width
+end
+
+function drawText.queue(value, x, y, size, options)
+	local index = drawText.count + 1
+	local entry = drawText.entries[index] or {}
+	drawText.entries[index], drawText.count = entry, index
+	entry.value, entry.x, entry.y, entry.size, entry.options = value, x, y, size, options or "o"
+end
+
+function drawText.flush()
+	if drawText.count == 0 then return end
+	gl.Texture(false)
+	gl.Color(1, 1, 1, 1)
+	local font = drawText.font
+	font:Begin()
+	font:SetTextColor(1, 1, 1, 1)
+	font:SetOutlineColor(0, 0, 0, 1)
+	for index = 1, drawText.count do
+		local entry = drawText.entries[index]
+		font:Print(entry.value, entry.x, entry.y, entry.size, entry.options)
+	end
+	font:End()
+	drawText.count = 0
+end
+
+function drawText.label(value, x, y, size, options)
+	drawText.queue(value, x, y, size * window.scale, options)
+end
+
+function drawText.metricLabel(value, x, y, size, options)
+	drawText.label(value, x, y, size + window.fontSize - 11, options)
+end
+
+function drawText.toolbarLabel(value, x, y, size, options)
+	drawText.queue(value, x, y, size * window.toolbarScale, options)
+end
+
+local function teamColor(teamID)
+	local color = colors[teamID]
+	if not color then
+		color = {}
+		colors[teamID] = color
+	end
+	return color
+end
+local teamBarModel, metricBars = S.bars, nil
+local metricDefinitions = teamBarModel.definitions(UnitDefs)
+local neutralWhenEmpty = { armyValue = true, armyLosses = true, damageDealt = true }
+local primaryMetrics, secondaryMetrics, mapMetrics = {}, {}, {}
+local lossMetric = {
+	key = "armyLosses", label = BAR.I18N("ui.scouter.army_losses_short", { default = "Loss" }),
+	description = BAR.I18N("ui.scouter.army_losses_tooltip", {
+		default = "Combat unit value lost in the last 60 game seconds. Lower losses are better.",
+	}),
+	lowerIsBetter = true,
+}
+for _, metric in ipairs(teamBarModel.metrics) do
+	if metric.key == "mapControl" then
+		mapMetrics[1] = metric
+	elseif metric.key == "damageDealt" then
+		secondaryMetrics[#secondaryMetrics + 1] = metric
+	else
+		primaryMetrics[#primaryMetrics + 1] = metric
+	end
+end
+secondaryMetrics[#secondaryMetrics + 1] = lossMetric
+local metricCount = #primaryMetrics + #secondaryMetrics + #mapMetrics
+local metricGroups = { primaryMetrics, secondaryMetrics, mapMetrics }
+local definitions = S.playerModel.definitions(UnitDefs, S.model.definitions(UnitDefs, Game.speedModClasses), Game.speedModClasses)
+
+local lossFrames = {}
+
+function widget:UnitDestroyed(unitID, unitDefID, teamID)
+	local definition = definitions[unitDefID]
+	if not definition or not definition.armyDomain then return end
+	local spectator, full = Spring.GetSpectatingState()
+	if not spectator or not full or teamID == Spring.GetGaiaTeamID() then return end
+	local ally = Spring.GetTeamAllyTeamID(teamID)
+	if ally == nil then return end
+	local frame = Spring.GetGameFrame()
+	local _, _, _, _, progress = Spring.GetUnitHealth(unitID)
+	local losses = lossFrames[frame]
+	if not losses then
+		losses = {}
+		lossFrames[frame] = losses
+	end
+	losses[ally] = (losses[ally] or 0) + definition.armyCost * (progress or 1)
+end
+
+local function sampleLosses()
+	local frame = Spring.GetGameFrame()
+	local cutoff = frame - 60 * Game.gameSpeed
+	local totals = {}
+	for lossFrame, losses in pairs(lossFrames) do
+		if type(lossFrame) ~= "number" or lossFrame <= cutoff or lossFrame > frame or type(losses) ~= "table" then
+			lossFrames[lossFrame] = nil
+		else
+			for ally, amount in pairs(losses) do
+				if type(amount) == "number" then totals[ally] = (totals[ally] or 0) + amount end
+			end
+		end
+	end
+	for _, side in ipairs(metricBars or {}) do side.values.armyLosses = totals[side.id] or 0 end
+end
+
+local function sample()
+	drawText.widths = {}
+	sides = S.playerModel.teamArmies(Spring, definitions)
+	metricBars = window.showMetrics and teamBarModel.collect(Spring, metricDefinitions, select(2, Spring.GetSpectatingState()), Game.mapSizeX, Game.mapSizeZ) or nil
+	sampleLosses()
+end
+
+local function teamName(side)
+	return "Team " .. (side.ally + 1)
+end
+
+local function selectedPair()
+	local a, b
+	for _, side in ipairs(sides) do
+		if side.ally == window.leftAlly then a = side end
+		if side.ally == window.rightAlly then b = side end
+	end
+	a = a or sides[1]
+	if b == a then b = nil end
+	if not b then for _, side in ipairs(sides) do if side ~= a then b = side; break end end end
+	window.leftAlly, window.rightAlly = a and a.ally, b and b.ally
+	return a, b
+end
+
+local function allTeams()
+	return window.viewMode == "stacked" or (window.viewMode ~= "comparison" and #sides > 2)
+end
+
+local function compact(value)
+	if value >= 1000000 then return string.format("%.1fm", value / 1000000) end
+	if value >= 1000 then return string.format("%.1fk", value / 1000) end
+	return tostring(math.floor(value + 0.5))
+end
+
+
+local function drawTeamBars(teamBars, metrics, left, right, metricTop, label, font, labelWidth)
+	if not teamBars then return end
+	local mouseX, mouseY = Spring.GetMouseState()
+	local scale = window.scale
+	local x1, x2 = left + labelWidth, right
+	local y = metricTop
+	local barRowHeight = window.rowHeight
+	for index, metric in ipairs(metrics) do
+		local cy = y - index * barRowHeight * scale
+		if #teamBars > 2 then
+			local total, known = 0, true
+			for _, side in ipairs(teamBars) do
+				local value = side.values[metric.key]
+				if value == nil then known = false else total = total + value end
+			end
+			gl.Color(0.025, 0.025, 0.025, 1)
+			gl.Rect(x1 - scale, cy - 4 * scale, x2 + scale, cy + window.fontSize * scale)
+			gl.Color(0.14, 0.15, 0.16, 1)
+			gl.Rect(x1, cy - 3 * scale, x2, cy + (window.fontSize - 1) * scale)
+			local start = x1
+			for _, side in ipairs(teamBars) do
+				local value = side.values[metric.key]
+				local share = known and (total > 0 and value / total or (neutralWhenEmpty[metric.key] and 0 or 1 / #teamBars)) or 0
+				local finish = start + (x2 - x1) * share
+				local r, g, b = unpack(teamColor(side.teamID))
+				gl.Color(r * 0.4, g * 0.4, b * 0.4, 1)
+				gl.Rect(start, cy - 3 * scale, finish, cy + (window.fontSize - 1) * scale)
+				gl.Color(r * 0.7, g * 0.7, b * 0.7, 1)
+				gl.Rect(start, cy + scale, finish, cy + (window.fontSize - 5) * scale)
+				if finish - start >= 48 * scale then
+					gl.Color(1, 1, 1, 1)
+					label("T" .. (side.id + 1) .. " " .. (metric.percent and string.format("%.0f%%", value) or compact(value)),
+						(start + finish) / 2, cy, 9, "oc")
+				end
+				start = finish
+			end
+			if not known then gl.Color(1, 1, 1, 1); label("?", (x1 + x2) / 2, cy, 10, "oc") end
+		else
+			local a, b = teamBars[1].values[metric.key], teamBars[2].values[metric.key]
+			local share, lead = teamBarModel.balance(teamBars[1].values[metric.comparison or metric.key],
+				teamBars[2].values[metric.comparison or metric.key])
+			local split = x1 + (x2 - x1) * share
+			local leftEnd, rightStart = split, split
+			if metric.percent then
+				leftEnd, rightStart = x1 + (x2 - x1) * (a or 0) / 100, x2 - (x2 - x1) * (b or 0) / 100
+			end
+			gl.Color(0.025, 0.025, 0.025, 1)
+			gl.Rect(x1 - scale, cy - 4 * scale, x2 + scale, cy + window.fontSize * scale)
+			gl.Color(0.14, 0.15, 0.16, 1)
+			gl.Rect(x1, cy - 3 * scale, x2, cy + (window.fontSize - 1) * scale)
+			for sideIndex = 1, 2 do
+				local start = sideIndex == 1 and x1 or rightStart
+				local finish = sideIndex == 1 and leftEnd or x2
+				local value = teamBars[sideIndex].values[metric.key]
+				local r, g, blue = unpack(teamColor(teamBars[sideIndex].teamID))
+				if neutralWhenEmpty[metric.key] and (not value or value <= 0) then r, g, blue = unpack(neutralArmyColor) end
+				gl.Color(r * 0.4, g * 0.4, blue * 0.4, 1)
+				gl.Rect(start, cy - 3 * scale, finish, cy + (window.fontSize - 1) * scale)
+				gl.Color(r * 0.7, g * 0.7, blue * 0.7, 1)
+				gl.Rect(start, cy + scale, finish, cy + (window.fontSize - 5) * scale)
+			end
+			local aText = a and (metric.percent and string.format("%.0f%%", a) or compact(a)) or "?"
+			local bText = b and (metric.percent and string.format("%.0f%%", b) or compact(b)) or "?"
+			local endWidth = math.min((x2 - x1) * 0.32, math.max(42,
+				math.max(font:GetTextWidth(aText), font:GetTextWidth(bText)) * (window.fontSize - 1) + 8) * scale)
+			local knobWidth = math.min((x2 - x1) * 0.15, math.max(20, font:GetTextWidth(lead) * (window.fontSize - 2) / 2 + 4) * scale)
+			local ar, ag, ab = unpack(teamColor(teamBars[1].teamID))
+			local br, bg, bb = unpack(teamColor(teamBars[2].teamID))
+			if neutralWhenEmpty[metric.key] then
+				if a == nil then ar, ag, ab = unpack(neutralArmyColor) end
+				if b == nil then br, bg, bb = unpack(neutralArmyColor) end
+			end
+			S.drawArmyBadge(scale, x1, cy - 4 * scale, x1 + endWidth, cy + window.fontSize * scale, ar, ag, ab)
+			S.drawArmyBadge(scale, x2 - endWidth, cy - 4 * scale, x2, cy + window.fontSize * scale, br, bg, bb)
+			local knobCenter = math.max(x1 + endWidth + knobWidth + scale, math.min(x2 - endWidth - knobWidth - scale, split))
+			local kr, kg, kb = 0.45, 0.45, 0.45
+			if a and b and a ~= b then
+				local leftAhead = (a < b) == (metric.lowerIsBetter == true)
+				kr, kg, kb = unpack(teamColor(teamBars[leftAhead and 1 or 2].teamID))
+			end
+			S.drawArmyBadge(scale, knobCenter - knobWidth, cy - 4 * scale, knobCenter + knobWidth, cy + window.fontSize * scale, kr, kg, kb)
+			gl.Color(1, 1, 1, 1)
+			label(aText, x1 + 4 * scale, cy, 10)
+			label(bText, x2 - 4 * scale, cy, 10, "or")
+			label(lead, knobCenter, cy, 9, "oc")
+		end
+		gl.Color(1, 1, 1, 1)
+		S.drawMetricIcon(metric, left, cy - 4 * scale, left + 18 * scale, cy + 14 * scale)
+		if window.showLabels and metric.label then label(metric.label, left + 22 * scale, cy, 10) end
+		if WG.tooltip and mouseY >= window.bodyBottom and mouseY < window.controlsTop and mouseX >= left and mouseX <= x2
+			and mouseY >= cy - 5 * scale and mouseY < cy + math.max(14, window.fontSize) * scale then
+			local description = metric.description
+			if #teamBars > 2 then
+				for _, side in ipairs(teamBars) do
+					local value = side.values[metric.key]
+					description = description .. "\nTeam " .. (side.id + 1) .. ": "
+						.. (value and (metric.percent and string.format("%.0f%%", value) or compact(value)) or "?")
+				end
+			end
+			WG.tooltip.ShowTooltip("scouter_team_bar", description)
+		end
+
+	end
+end
+
+local function paneWidths()
+	if window.vertical then return 360, 480 end
+	return 720, 880
+end
+
+local function setVertical(enabled)
+	window.orientationSizes[window.vertical and "vertical" or "horizontal"] = { width = window.width, height = window.height }
+	window.vertical, window.offset = enabled, 0
+	local saved = window.orientationSizes[enabled and "vertical" or "horizontal"]
+	local _, referenceWidth = paneWidths()
+	window.width, window.height = saved and tonumber(saved.width) or referenceWidth, saved and tonumber(saved.height) or 92
+	window.teamMenu = nil
+end
+
+local function layout()
+	local width, height = Spring.GetViewGeometry()
+	local minWidth, referenceWidth = paneWidths()
+	window.scale = math.min(Spring.GetConfigFloat("ui_scale", 1), width / minWidth)
+	window.w = math.min(width, math.max(minWidth, window.width) * window.scale)
+	window.fontSize = S.manualFontSizes.teamArmy or S.scaledFontSize(window.w / window.scale, math.min(height / window.scale, window.height), referenceWidth, 92, 11)
+	window.rowHeight = window.fontSize + 9
+	local rows = #domainOrder
+	if metricBars then
+		if window.vertical then rows = rows + metricCount
+		else rows = math.max(#primaryMetrics, #secondaryMetrics + #mapMetrics + rows) end
+		if allTeams() and #metricBars > 2 then rows = rows + 1 end
+	end
+	local toolbarScale = S.toolbarScale(window.scale, window.fontSize, 11, window.w, 360)
+	window.toolbarScale = toolbarScale
+	local contentHeight = 24 * toolbarScale + (8 + window.rowHeight * rows) * window.scale
+	-- Saved height controls growth above the default height for the current number of rows.
+	local preferredHeight = (32 + 20 * rows + window.height - 92) * window.scale
+	window.h = math.min(height, math.max(contentHeight, preferredHeight))
+	if not window.x then window.x, window.y = (width - window.w) / (2 * width), (height - 8 * window.scale) / height end
+	selectedPair()
+	local other = window.teamMenu == "left" and window.rightAlly or window.leftAlly
+	if window.choiceSides ~= sides or window.choiceOther ~= other then
+		window.teamChoices = {}
+		for _, side in ipairs(sides) do if side.ally ~= other then window.teamChoices[#window.teamChoices + 1] = side end end
+		window.choiceSides, window.choiceOther = sides, other
+	end
+	window.teamMenuRows = math.min(8, #window.teamChoices)
+	window.menuOffset = math.max(0, math.min(window.menuOffset or 0, #window.teamChoices - window.teamMenuRows))
+	local visibleHeight = window.hidden and 24 * toolbarScale or window.h
+	local avoidanceHeight = window.adjusting and 126 * toolbarScale or 0
+	if window.teamMenu then avoidanceHeight = (126 + window.teamMenuRows * 18) * toolbarScale end
+	if not shell.place(window, width, height, window.w, window.h, visibleHeight, avoidanceHeight) then return false end
+	window.controlsTop, window.controlsBottom = window.header, window.top - 126 * toolbarScale
+	shell.adjustBounds(window, fade)
+	local visibleRows = (window.h - 24 * toolbarScale) / window.scale - 8
+	local contentRows = rows * window.rowHeight
+	local viewport = math.max(1, visibleRows - (not window.vertical and contentRows > visibleRows and 12 or 0))
+	window.offset = math.max(0, math.min(window.offset or 0, contentRows - viewport))
+	window.bodyBottom = window.bottom + (not window.vertical and contentRows > viewport and 16 or 4) * window.scale
+	S.setContentScrollbar(window, not window.vertical, window.left, window.bottom, window.right, window.controlsTop - 3 * window.scale,
+		window.scale, viewport, math.max(0, contentRows - viewport))
+	window.adjustLeft, window.adjustRight = window.right - 76 * toolbarScale, window.right - 2 * toolbarScale
+
+	window.multiTeamScale = math.min(toolbarScale, window.w / 454)
+	window.teamMenuLeft = window.left + (window.teamMenu == "left" and 228 or 342) * window.multiTeamScale
+	window.teamMenuRight = window.left + (window.teamMenu == "left" and 332 or 446) * window.multiTeamScale
+	window.teamMenuTop = window.controlsBottom
+	local scroller = WG.FlowUI.Scroller
+	if scroller and not window.teamScroller then window.teamScroller = scroller.new(function()
+		return #window.teamChoices * 18 * window.toolbarScale, window.menuOffset * 18 * window.toolbarScale, #window.teamChoices - window.teamMenuRows
+	end) end
+	if window.teamScroller then window.teamScroller:setRect(window.teamMenuRight - 10 * window.toolbarScale,
+		window.teamMenuTop - window.teamMenuRows * 18 * window.toolbarScale, window.teamMenuRight - 3 * window.toolbarScale, window.teamMenuTop) end
+	return true
+end
+
+local function layoutIfAvailable()
+	local spectator, full = Spring.GetSpectatingState()
+	if not (spectator and full) or #sides < 2 then return false end
+	return layout()
+end
+
+local function position()
+	if not layoutIfAvailable() then return end
+	return { window.top, window.left, window.bottom, window.right, window.scale }
+end
+
+function widget:Initialize()
+	sample()
+	WG.scouterTeamArmy = { GetPosition = position }
+end
+
+function widget:Update(dt)
+	elapsed = elapsed + dt
+	if elapsed >= 5 then elapsed = 0; sample() end
+end
+
+local function overTeamMenu(x, y)
+	return window.teamMenu and x >= window.teamMenuLeft and x <= window.teamMenuRight
+		and y <= window.teamMenuTop and y >= window.teamMenuTop - window.teamMenuRows * 18 * window.toolbarScale
+end
+
+local function overAdjust(x, y)
+	return window.adjusting and x >= window.left and x <= window.right and y >= window.controlsBottom and y <= window.controlsTop
+end
+
+local function drawAdjust(label, font)
+	local scale, draw = window.toolbarScale, WG.FlowUI.Draw
+	if window.adjusting then
+		gl.Texture(false); gl.Color(1, 1, 1, 1)
+		draw.Element(window.left, window.controlsBottom, window.right, window.controlsTop, 1, 1, 1, 1)
+		if draw.Button then
+			draw.Button(window.left + 162 * scale, window.controlsTop - 25 * scale, window.left + 214 * scale, window.controlsTop - 3 * scale)
+			draw.Button(window.left + 218 * scale, window.controlsTop - 25 * scale, window.left + 282 * scale, window.controlsTop - 3 * scale)
+			draw.Button(window.left + 286 * scale, window.controlsTop - 25 * scale, window.left + 354 * scale, window.controlsTop - 3 * scale)
+		end
+		label("Opacity", window.left + 8 * scale, window.controlsTop - 18 * scale, 10)
+		label(window.bold and "Bold On" or "Bold Off", window.left + 188 * scale, window.controlsTop - 18 * scale, 10, "oc")
+		label(BAR.I18N(window.showMetrics and "ui.scouter.team_metrics_on" or "ui.scouter.team_metrics_off", { default = window.showMetrics and "Team bars on" or "Team bars off" }), window.left + 320 * scale, window.controlsTop - 18 * scale, 10, "oc")
+		label(BAR.I18N(window.showLabels and "ui.scouter.labels_on" or "ui.scouter.labels_off", { default = window.showLabels and "Labels on" or "Labels off" }), window.left + 250 * scale, window.controlsTop - 18 * scale, 10, "oc")
+		local toggleY = window.controlsTop - 65 * scale
+		label(BAR.I18N("ui.scouter.team_armies_vertical", { default = "Vertical" }), window.left + 8 * scale, toggleY - 3 * scale, 10)
+		local toggleLeft = window.left + 94 * scale
+		local mx, my = Spring.GetMouseState()
+		if draw.Toggle then
+			draw.Toggle(toggleLeft, toggleY - 7 * scale, toggleLeft + 36 * scale, toggleY + 7 * scale,
+				window.vertical, mx >= toggleLeft and mx <= toggleLeft + 36 * scale and math.abs(my - toggleY) <= 7 * scale)
+		else
+			draw.Button(toggleLeft, toggleY - 9 * scale, toggleLeft + 36 * scale, toggleY + 9 * scale)
+			label(BAR.I18N(window.vertical and "ui.scouter.menu_on" or "ui.scouter.menu_off"), toggleLeft + 18 * scale, toggleY - 4 * scale, 9, "oc")
+		end
+		local a, b = selectedPair()
+		local rowScale = window.multiTeamScale
+		if draw.Button then
+			draw.Button(window.left + 116 * rowScale, window.controlsTop - 51 * scale, window.left + 218 * rowScale, window.controlsTop - 29 * scale)
+			draw.Button(window.left + 228 * rowScale, window.controlsTop - 51 * scale, window.left + 332 * rowScale, window.controlsTop - 29 * scale)
+			draw.Button(window.left + 342 * rowScale, window.controlsTop - 51 * scale, window.left + 446 * rowScale, window.controlsTop - 29 * scale)
+		end
+		local y = window.controlsTop - 44 * scale
+		local labelSize = 10 * rowScale / scale
+		local multiTeamLabel = BAR.I18N("ui.scouter.multi_team_tool", { default = "Multi Team Tool" })
+		label(multiTeamLabel, window.left + 8 * rowScale, y,
+			math.min(labelSize, 100 * rowScale / (scale * math.max(1, font:GetTextWidth(multiTeamLabel)))))
+		label(allTeams() and "All teams" or "Compare", window.left + 167 * rowScale, y, labelSize, "oc")
+		label("Left: " .. teamName(a), window.left + 280 * rowScale, y, labelSize, "oc")
+		label("Right: " .. teamName(b), window.left + 394 * rowScale, y, labelSize, "oc")
+		drawText.flush()
+		shell.drawSliders(window, "teamArmy", window.controlsBottom + 12 * scale, 4)
+	end
+
+	if window.teamMenu then
+		gl.Texture(false); gl.Color(0.1, 0.12, 0.14, 1)
+		gl.Rect(window.teamMenuLeft, window.teamMenuTop - window.teamMenuRows * 18 * scale, window.teamMenuRight, window.teamMenuTop)
+		for row = 1, window.teamMenuRows do
+			local side = window.teamChoices[window.menuOffset + row]
+			local top = window.teamMenuTop - (row - 1) * 18 * scale
+			if draw.Button then draw.Button(window.teamMenuLeft, top - 18 * scale, window.teamMenuRight, top) end
+			label(teamName(side), window.teamMenuLeft + 6 * scale, top - 13 * scale, 10)
+		end
+		drawText.flush()
+		if window.teamScroller then window.teamScroller:draw(false) end
+	end
+	gl.Color(1, 1, 1, 1)
+end
+
+function widget:IsAbove(x, y)
+	if not layoutIfAvailable() then return false end
+	return overTeamMenu(x, y) or overAdjust(x, y)
+		or (x >= window.left and x <= window.right and y >= window.bottom and y <= window.top)
+end
+
+function widget:GetTooltip(x, y)
+	if overTeamMenu(x, y) then return "Choose a team for the comparison. Scroll for more teams." end
+	if overAdjust(x, y) then
+		if y < window.controlsTop - 54 * window.toolbarScale then return BAR.I18N("ui.scouter.team_armies_vertical_hint", { default = "Switch between one column and two columns" }) end
+		if y < window.controlsTop - 28 * window.toolbarScale then return "All teams: stacked shares. Compare: choose distinct left and right teams for tug-of-war bars." end
+		if x >= window.left + 286 * window.toolbarScale then return BAR.I18N("ui.scouter.team_metrics", { default = "Team comparison bars" }) end
+		if x >= window.left + 218 * window.toolbarScale then return BAR.I18N("ui.scouter.labels_hint", { default = "Show or hide army and metric labels" }) end
+		if x >= window.left + 162 * window.toolbarScale then return "Switch regular/bold team-army fonts" end
+		return "Team-army background opacity"
+	end
+	if y >= window.header and x >= window.adjustLeft and x <= window.adjustRight then return "Open/close team-army UI adjustments" end
+	if y >= window.header then return "Drag to move team armies. Hide/Show keeps the header available." end
+	if S.cornerDirection(x, y, window.left, window.bottom, window.right, window.scale) then return "Drag to resize team armies" end
+	if y >= window.bodyBottom then
+		for index = 1, #domainOrder do
+			local hit = hits[index]
+			if hit and hit.text and x >= hit[1] and x <= hit[3] and y >= hit[2] and y <= hit[4] then return hit.text end
+		end
+	end
+	return "Team army makeup: Land / Sea / Air"
+end
+
+function widget:DrawScreen()
+	if not layoutIfAvailable() then return end
+	S.recordWindow(self, window.left, window.bottom, window.right, window.top)
+	local scale, draw = window.scale, WG.FlowUI.Draw
+	local font = WG.fonts.getFont(window.bold and "fonts/exo2/Exo2-Bold.ttf" or "fonts/Exo2-Regular.otf", 1, 0.2, 2)
+	if drawText.font ~= font then
+		drawText.font, drawText.widths, drawText.widest = font, {}, nil
+	end
+	local toolbarLabel = drawText.toolbarLabel
+	gl.Texture(false); gl.Color(1, 1, 1, 1)
+	shell.drawFrame(window, draw, true)
+	shell.drawHeading(window, header, font)
+	if window.hidden then
+		for _, hit in ipairs(hits) do hit.text = nil end
+		drawAdjust(toolbarLabel, drawText)
+		return
+	end
+	local a, b = selectedPair()
+	local stacked = allTeams()
+	for _, side in ipairs(sides) do
+		local color = teamColor(side.teamID)
+		color[1], color[2], color[3] = Spring.GetTeamColor(side.teamID)
+	end
+	if metricBars then
+		for _, side in ipairs(metricBars) do
+			local color = teamColor(side.teamID)
+			color[1], color[2], color[3] = Spring.GetTeamColor(side.teamID)
+		end
+	end
+	gl.Scissor(math.floor(window.left), math.floor(window.bodyBottom), math.floor(window.w), math.max(0, math.floor(window.controlsTop - window.bodyBottom)))
+	local labelWidth = 24 * scale
+	if window.showLabels then
+		if not drawText.widest then
+			local widest = 0
+			for _, domain in ipairs(domainOrder) do widest = math.max(widest, drawText:GetTextWidth(domain)) end
+			for _, metrics in ipairs(metricGroups) do
+				for _, metric in ipairs(metrics) do widest = math.max(widest, drawText:GetTextWidth(metric.label or "")) end
+			end
+			drawText.widest = widest
+		end
+		labelWidth = (28 + drawText.widest * (window.fontSize - 1)) * scale
+	end
+	local bars = metricBars
+	if bars and not stacked then
+		local first, second
+		for _, side in ipairs(bars) do
+			if side.id == a.ally then first = side end
+			if side.id == b.ally then second = side end
+		end
+		comparisonBars[1], comparisonBars[2] = first, second
+		bars = first and second and comparisonBars
+	end
+	local left, right = window.left + 8 * scale, window.right - 8 * scale
+	local rowPitch = window.rowHeight * scale
+	local metricTop = window.controlsTop + window.offset * scale
+	if bars and #bars > 2 then
+		metricTop = metricTop - rowPitch
+		drawText.metricLabel(BAR.I18N("ui.scouter.team_metrics", { default = "Team comparison bars" }), left, metricTop, 11)
+	end
+
+	local domainTop = metricTop
+	local domainLeft = left
+	if bars then
+		if window.vertical then
+			drawTeamBars(bars, primaryMetrics, left, right, metricTop, drawText.metricLabel, drawText, labelWidth)
+			local secondaryTop = metricTop - #primaryMetrics * rowPitch
+			drawTeamBars(bars, secondaryMetrics, left, right, secondaryTop, drawText.metricLabel, drawText, labelWidth)
+			domainTop = secondaryTop - #secondaryMetrics * rowPitch
+			drawTeamBars(bars, mapMetrics, left, right, domainTop - #domainOrder * rowPitch, drawText.metricLabel, drawText, labelWidth)
+		else
+			local center = (left + right) / 2
+			domainLeft = center + 8 * scale
+			drawTeamBars(bars, primaryMetrics, left, center - 8 * scale, metricTop, drawText.metricLabel, drawText, labelWidth)
+			drawTeamBars(bars, secondaryMetrics, domainLeft, right, metricTop, drawText.metricLabel, drawText, labelWidth)
+			local mapTop = metricTop - #secondaryMetrics * rowPitch
+			drawTeamBars(bars, mapMetrics, domainLeft, right, mapTop, drawText.metricLabel, drawText, labelWidth)
+			domainTop = mapTop - #mapMetrics * rowPitch
+		end
+	end
+
+	if not stacked then
+		comparisonColors[1], comparisonColors[2] = teamColor(a.teamID), teamColor(b.teamID)
+		comparisonNames[1], comparisonNames[2] = teamName(a), teamName(b)
+	end
+	for index, domain in ipairs(domainOrder) do
+		local y = domainTop - index * rowPitch
+		local hit = hits[index] or {}
+		local skipTooltip = hit.text and hit.sides == sides and hit.stacked == stacked and hit.a == a and hit.b == b
+		local tooltip
+		if stacked then
+			tooltip = S.drawArmyStacked(domain, sides, domainLeft, right,
+				y, drawText, window.fontSize, scale, colors, drawText.label, labelWidth, window.showLabels, skipTooltip)
+		else
+			tooltip = S.drawArmyComparison(domain, a.army[domain], b.army[domain], domainLeft, right,
+				y, drawText, window.fontSize, scale, comparisonColors, drawText.label, comparisonNames, labelWidth, window.showLabels, skipTooltip)
+		end
+		hit[1], hit[2], hit[3], hit[4] = domainLeft, y - 4 * scale, right, y + window.fontSize * scale
+		hit.text, hit.sides, hit.stacked, hit.a, hit.b = tooltip or hit.text, sides, stacked, a, b
+		hits[index] = hit
+	end
+	drawText.flush()
+	gl.Scissor(false)
+	S.drawContentScrollbar(window)
+	gl.Color(0.75, 0.77, 0.8, 1)
+	S.drawCornerGrips(window.left, window.bottom, window.right, scale)
+	gl.Color(1, 1, 1, 1)
+	drawAdjust(toolbarLabel, drawText)
+end
+
+function widget:MousePress(x, y, button)
+	if not self:IsAbove(x, y) then
+		if button == 1 then window.teamMenu = nil end
+		return false
+	end
+	if button ~= 1 then return true end
+	if window.teamMenu then
+		if overTeamMenu(x, y) then
+			local bar = window.teamScroller
+			if bar and x >= bar.px and x <= bar.sx and y >= bar.py and y <= bar.sy then
+				local offset = bar:press(y); if offset then window.menuOffset = offset end
+				return true
+			end
+			local row = math.min(window.teamMenuRows, 1 + math.floor((window.teamMenuTop - y) / (18 * window.toolbarScale)))
+			local side = window.teamChoices[window.menuOffset + row]
+			if window.teamMenu == "left" then window.leftAlly = side.ally else window.rightAlly = side.ally end
+			window.viewMode, window.teamMenu = "comparison", nil
+			layout(); return true
+		end
+		window.teamMenu = nil
+	end
+	if overAdjust(x, y) then
+		if y < window.controlsTop - 54 * window.toolbarScale then
+			local scale = window.toolbarScale
+			if x >= window.left + 94 * scale and x <= window.left + 130 * scale
+				and math.abs(y - (window.controlsTop - 65 * scale)) <= 9 * scale then
+				setVertical(not window.vertical)
+				layout()
+			end
+			return true
+		end
+		if y < window.controlsTop - 28 * window.toolbarScale then
+			if x >= window.left + 116 * window.multiTeamScale and x <= window.left + 218 * window.multiTeamScale then
+				window.viewMode = allTeams() and "comparison" or "stacked"
+			elseif x >= window.left + 228 * window.multiTeamScale and x <= window.left + 332 * window.multiTeamScale then
+				window.teamMenu, window.menuOffset = "left", 0
+			elseif x >= window.left + 342 * window.multiTeamScale and x <= window.left + 446 * window.multiTeamScale then
+				window.teamMenu, window.menuOffset = "right", 0
+			end
+			layout(); return true
+		end
+		if x >= window.left + 286 * window.toolbarScale and x <= window.left + 354 * window.toolbarScale then
+			window.showMetrics = not window.showMetrics
+			sample()
+		elseif x >= window.left + 218 * window.toolbarScale and x <= window.left + 282 * window.toolbarScale then
+			window.showLabels = not window.showLabels
+		elseif x >= window.left + 162 * window.toolbarScale and x <= window.left + 214 * window.toolbarScale then window.bold = not window.bold
+		else
+			shell.pressOpacity(window, x, y)
+		end
+		return true
+	end
+	if y >= window.header then
+		shell.pressHeader(window, x, y, 2)
+	elseif S.cornerDirection(x, y, window.left, window.bottom, window.right, window.scale) then
+		shell.beginResize(window, x, y)
+	elseif not window.hidden then S.pressContentScrollbar(window, x, y)
+	end
+	return true
+end
+
+function widget:MouseMove(x, y)
+	if window.teamScroller and window.teamScroller:isDragging() then
+		local offset = window.teamScroller:drag(y, true); if offset then window.menuOffset = offset end
+	elseif S.dragContentScrollbar(window, x, y, true) then return true
+	else
+		local minWidth, referenceWidth = paneWidths()
+		shell.move(window, self, x, y, minWidth, 92, referenceWidth, 92)
+	end
+	layout()
+end
+
+function widget:MouseRelease()
+	if window.teamScroller then window.teamScroller:drag(0, false) end
+	shell.release(window)
+	S.dragContentScrollbar(window, 0, 0, false)
+end
+
+function widget:MouseWheel(up)
+	local x, y = Spring.GetMouseState()
+	if not self:IsAbove(x, y) then return false end
+	if overTeamMenu(x, y) then
+		window.menuOffset = math.max(0, math.min(#window.teamChoices - window.teamMenuRows, window.menuOffset + (up and -1 or 1)))
+	elseif not window.hidden and not overAdjust(x, y) then
+		window.offset = math.max(0, math.min(window.contentScrollbar.maximum, window.offset + (up and -window.rowHeight or window.rowHeight)))
+	end
+	return true
+end
+
+function widget:GetConfigData()
+	return { layoutVersion = 2, x = window.x, y = window.y, width = window.width, height = window.height, hidden = window.hidden,
+		bold = window.bold, opacity = window.opacity, gameID = Game.gameID,
+		vertical = window.vertical, orientationSizes = window.orientationSizes,
+		showMetrics = window.showMetrics, showLabels = window.showLabels, lossFrames = lossFrames, viewMode = window.viewMode, leftAlly = window.leftAlly, rightAlly = window.rightAlly }
+end
+
+function widget:SetConfigData(config)
+	if type(config.x) == "number" and type(config.y) == "number" then window.x, window.y = config.x, config.y end
+	local savedHeight = tonumber(config.height) or 92
+	if not config.layoutVersion and (savedHeight == 108 or savedHeight == 106) then savedHeight = 92 end
+	window.vertical = config.vertical ~= false
+	window.orientationSizes = type(config.orientationSizes) == "table" and config.orientationSizes or {}
+	local minWidth, referenceWidth = paneWidths()
+	window.width, window.height = math.max(minWidth, tonumber(config.width) or referenceWidth), math.max(92, savedHeight)
+	window.hidden = config.hidden == true
+	window.showLabels = config.showLabels ~= false
+	if config.showMetrics ~= nil then window.showMetrics = config.showMetrics ~= false end
+	window.bold = config.bold ~= false
+	window.opacity = math.max(0, math.min(1, tonumber(config.opacity) or Spring.GetConfigFloat("ui_opacity", 0.7)))
+	window.adjusting, window.teamMenu = false, nil
+	window.viewMode, window.leftAlly, window.rightAlly = nil, nil, nil
+	lossFrames = Game.gameID and config.gameID == Game.gameID and type(config.lossFrames) == "table" and config.lossFrames or {}
+	if config.gameID == Game.gameID then
+		window.viewMode = config.viewMode == "comparison" and "comparison" or config.viewMode == "stacked" and "stacked" or nil
+		window.leftAlly = type(config.leftAlly) == "number" and config.leftAlly or nil
+		window.rightAlly = type(config.rightAlly) == "number" and config.rightAlly or nil
+	end
+end
+
+function widget:Shutdown()
+	WG.scouterTeamArmy = nil
+end
+
+end
+

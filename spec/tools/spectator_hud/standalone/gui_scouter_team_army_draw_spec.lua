@@ -5,6 +5,7 @@ describe("Scouter Team Armies drawing", function()
 		local file = assert(io.open(path, "rb"))
 		local source = file:read("*a")
 		file:close()
+		local shell = assert(source:match("(local function paintShellButton.-)S%.model ="))
 		local component = assert(source:match("(local armyStyles = .-)S%.factories%.player"))
 		local function noop() end
 		local function one()
@@ -64,6 +65,7 @@ describe("Scouter Team Armies drawing", function()
 				recordWindow = noop,
 				drawMetricIcon = noop,
 				drawPanelBackground = noop,
+				drawFontSlider = noop,
 				drawContentScrollbar = noop,
 				setContentScrollbar = noop,
 				drawCornerGrips = noop,
@@ -89,7 +91,7 @@ describe("Scouter Team Armies drawing", function()
 					return id == 1 and 1 or 0, 0, id == 2 and 1 or 0
 				end,
 			},
-			WG = { FlowUI = { Draw = {} }, fonts = { getFont = function()
+			WG = { FlowUI = { Draw = { Button = noop, Element = noop } }, fonts = { getFont = function()
 				return font
 			end } },
 			gl = { Texture = noop, Color = noop, TexRect = noop, Scissor = noop, Rect = function()
@@ -97,8 +99,9 @@ describe("Scouter Team Armies drawing", function()
 			end },
 			unpack = unpack or table.unpack,
 		}, { __index = _G })
-		local chunk = loadstring and setfenv(assert(loadstring(component)), env)
-			or assert(load(component, path, "t", env))
+		local code = shell .. component
+		local chunk = loadstring and setfenv(assert(loadstring(code)), env)
+			or assert(load(code, path, "t", env))
 		chunk()
 		local widget = {}
 		env.S.factories.teamArmy(widget)
@@ -123,5 +126,16 @@ describe("Scouter Team Armies drawing", function()
 		assert.equals(2, batches)
 		assert.is_nil(printed.Land)
 		assert.is_true(printed["Team comparison bars"])
+
+		local top, left, _, right = (unpack or table.unpack)(env.WG.scouterTeamArmy.GetPosition())
+		widget:MousePress(right - 39, top - 10, 1)
+		widget:MousePress(left + 280, top - 68, 1)
+		widget:MousePress(left + 250, top - 153, 1)
+		local config = widget:GetConfigData()
+		assert.equals("comparison", config.viewMode)
+		assert.equals(2, config.leftAlly)
+		assert.equals(1, config.rightAlly)
+		widget:MousePress(left + 110, top - 89, 1)
+		assert.is_false(widget:GetConfigData().vertical)
 	end)
 end)

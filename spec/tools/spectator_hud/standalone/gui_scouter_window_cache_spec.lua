@@ -84,7 +84,7 @@ describe("Scouter window caches", function()
 				selectedIcon = definition
 			end,
 		}, { __index = _G })
-		local hitAt = loadSection(source, "(function iconGrid%.deleteList.-)local function toolbarText", env, "return playerHitAt")
+		local hitAt = loadSection(source, "(function iconGrid%.deleteList.-)function header%.drawTitle", env, "return playerHitAt")
 		local function setUnits(unitID, amount)
 			env.rows = { {
 				kind = "icons", y = 12, height = 44, horizontalUnits = true,

@@ -1,0 +1,72 @@
+local path = "tools/spectator_hud/standalone/gui_scouter_spectator.lua"
+
+describe("Scouter Chat window", function()
+	it("publishes the visible bounds that Events uses for overlap protection", function()
+		local file = assert(io.open(path, "rb"))
+		local source = file:read("*a")
+		file:close()
+		local helpers = assert(source:match("(S%.drawEpoch = 0.-)S%.model ="))
+		local chat = assert(source:match("(state%.scouterWindow = %b{}.-)return widget%s+end%s+S%.factories%.indicators"))
+		local function noop() end
+		local font = { Begin = noop, End = noop, SetTextColor = noop, SetOutlineColor = noop, Print = noop }
+		font.GetTextWidth = function(_, value)
+			return #value
+		end
+		local widget = {
+			GetConfigData = function() return {} end,
+			SetConfigData = noop,
+		}
+		local env = setmetatable({
+			S = { factories = {} },
+			widget = widget,
+			state = {},
+			activationArea = {},
+			chatLines = {},
+			consoleLines = {},
+			Game = { gameSpeed = 30 },
+			drawTextInput = noop,
+			__spectator_chat_elementMargin = 4,
+			Spring = {
+				GetViewGeometry = function() return 1000, 800 end,
+				GetConfigFloat = function(_, default) return default end,
+				IsGUIHidden = function() return false end,
+			},
+			WG = {
+				FlowUI = { Draw = { Button = noop, Element = noop } },
+				fonts = { getFont = function() return font end },
+			},
+			gl = { Texture = noop, Color = noop, Rect = noop },
+		}, { __index = _G })
+		local code = helpers .. chat
+		local chunk = loadstring and setfenv(assert(loadstring(code)), env) or assert(load(code, path, "t", env))
+		chunk()
+		local shell = env.S.windowShell
+		local place, placements = shell.place, 0
+		shell.place = function(...)
+			placements = placements + 1
+			return place(...)
+		end
+		env.S.visibleChild = function(key)
+			if key == "chat" then return widget end
+		end
+		widget:SetConfigData({ scouterWindow = { x = 0.1, y = 0.8, width = 440, height = 180 } })
+		widget:DrawScreen()
+		local bounds = widget.snapBounds
+		local left, bottom, right, top = bounds.left, bounds.bottom, bounds.right, bounds.top
+		local eventLeft, eventBottom, eventRight, eventTop = left + 10, bottom + 5, left + 270, bottom + 105
+		local dx, dy = env.S.eventWindowOffset(eventLeft, eventBottom, eventRight, eventTop, 1000, 800)
+		assert.is_true(
+			eventRight + dx <= left or eventLeft + dx >= right or eventTop + dy <= bottom or eventBottom + dy >= top
+		)
+
+		local scale = env.state.scouterWindow.toolbarScale
+		assert.is_true(widget:MousePress(right - 110 * scale, top - 10 * scale, 1))
+		widget:DrawScreen()
+		assert.is_true(widget:GetConfigData().scouterWindow.hideBody)
+		assert.equals(top - 24 * scale, widget.snapBounds.bottom)
+		dx, dy = env.S.eventWindowOffset(eventLeft, eventBottom, eventRight, eventTop, 1000, 800)
+		assert.equals(0, dx)
+		assert.equals(0, dy)
+		assert.is_true(placements > 0)
+	end)
+end)

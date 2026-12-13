@@ -5,6 +5,7 @@ describe("Scouter replay controls", function()
 		local file = assert(io.open(path, "rb"))
 		local source = file:read("*a")
 		file:close()
+		local shell = assert(source:match("(local function paintShellButton.-)S%.model ="))
 		local factory = assert(source:match("(S%.factories%.replay = .-)\r?\n\r?\nS%.factories%.vote"))
 		local replay, paused, frame, lastCommand = true, false, 0, nil
 		local env = setmetatable({
@@ -38,7 +39,8 @@ describe("Scouter replay controls", function()
 				end,
 			},
 		}, { __index = _G })
-		local chunk = loadstring and setfenv(assert(loadstring(factory)), env) or assert(load(factory, path, "t", env))
+		local code = shell .. factory
+		local chunk = loadstring and setfenv(assert(loadstring(code)), env) or assert(load(code, path, "t", env))
 		chunk()
 		local widget = {}
 		env.S.factories.replay(widget)

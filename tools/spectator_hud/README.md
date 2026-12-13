@@ -9,18 +9,49 @@ visible Chat and Events rows, and shared panel backgrounds. Team Armies batches
 its text and reuses label measurements. Replay preset buttons, roster readouts,
 and the music background also reuse drawing. Late-game FPS validation is pending.
 
-The source for the standalone widget is
-[`standalone/gui_scouter_spectator.lua`](standalone/gui_scouter_spectator.lua).
-Node.js packages it as a single Lua file with no package dependencies. From the
-repository root, build it into an existing folder:
+Edit the files in [`source/`](source). Shared window mechanics are in
+`window.lua.inc`, calculation code is in `model/`, and layout presets and
+profiles are in `layout/`. Each panel lives in `panels/`, with separate files
+for the larger Chat, Unit Details, and roster panels. Widget takeover and
+dispatch live in `runtime/`.
+
+The Node.js build joins the fragments in the order listed in
+[`build_standalone.cjs`](build_standalone.cjs). The fragments share Lua scope,
+so run syntax checks on the assembled file. The single downloadable widget
+is [`standalone/gui_scouter_spectator.lua`](standalone/gui_scouter_spectator.lua).
+Rebuild that copy after editing the source:
+
+```sh
+node tools/spectator_hud/build_standalone.cjs tools/spectator_hud/standalone/gui_scouter_spectator.lua
+```
+
+The same command can build directly into BAR's data folder:
 
 ```sh
 node tools/spectator_hud/build_standalone.cjs "<BAR data>/LuaUI/widgets/gui_scouter_spectator.lua"
 ```
 
-Add `--check` before the output path to verify that a copy matches the source.
+Add `--check` before the output path to verify byte-for-byte that a copy matches
+the assembled source.
 Run `/luaui reload` in BAR after installing the widget and enable
 **Scouter_Spectator** in the Widget Selector.
+
+When editing a panel, start in its `panels/` file. Chat and Unit Details keep
+Scouter's window and toolbar code in their respective `window.lua.inc` files.
+Use `window.lua.inc` at the root of `source/` for behavior shared by multiple
+panels. Events, Replay Controls, Team Armies, Player Details, Unit Details,
+Chat, and the main Scouter roster use its shared window shell. Music uses the same placement and drag
+controls with its compact playback toolbar.
+Team Resign and Catching Up share minimap placement. Team Resign also uses
+the shared drag controls.
+Each panel supplies its own content and layout rules. If you add or move a
+fragment, update the ordered list in the build script. The fragments share
+locals across file boundaries.
+
+For a source-only move, build to a temporary file first and run `--check`
+against the existing download. For a behavior change, rebuild the download,
+run `--check` against it, and run `luac -p` on the assembled file. Commit the
+source and the rebuilt download together so the raw GitHub link stays current.
 
 - Use **Scouter → Adjust UI → Windows** to hide or restore individual windows.
   The main Scouter header stays accessible when collapsed.
