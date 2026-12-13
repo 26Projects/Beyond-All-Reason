@@ -1,5 +1,5 @@
 -- Scouter standalone widget source. GPL-2.0-or-later.
--- Install only this file in LuaUI/Widgets; enable Scouter_Spectator once, then use its top-menu icon.
+-- Install this file in LuaUI/Widgets; enable Scouter_Spectator once, then use its top-menu icon.
 local widget = widget
 BAR = BAR or { Utilities = Spring.Utilities, I18N = Spring.I18N }
 local S = { factories = {}, children = {}, saved = {}, privateGlobals = {}, clearGlobals = {}, enabledKey = "ScouterSpectatorEnabled" }
