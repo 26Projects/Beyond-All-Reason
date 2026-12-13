@@ -77,6 +77,10 @@ source and the rebuilt download together so the raw GitHub link stays current.
 - [ ] Check that a single capture covers every visible window. Use separate
   samples only when the report leaves the cost unclear.
 
+- [ ] Take matched pregame and early-match captures with the same windows
+  open. Count cache rebuilds per panel alongside draw time and allocations
+  to distinguish expensive rebuilds from expensive cached draws.
+
 #### 2. Check the windows in a short replay — Codex
 
 - [ ] **Main Scouter roster** — Switch layouts, scroll, and toggle a column.
@@ -88,8 +92,8 @@ source and the rebuilt download together so the raw GitHub link stays current.
 - [ ] **Music** — Check that playback information updates.
 - [ ] **Replay Controls** — Change speed, pause, and resume.
 - [ ] **Team Resign / Votes and Catch-up** — Check when those windows are visible.
-- [ ] **Shared window behavior** — On a changed panel, drag or resize it where
-  supported, change its font size, and check that it clears the minimap.
+- [ ] **Shared window behavior** — On a changed panel, check that it initially
+  clears the minimap. Then test drag, resize, and font controls where supported.
 
 #### 3. Improve the slowest window — Codex
 
@@ -97,6 +101,18 @@ source and the rebuilt download together so the raw GitHub link stays current.
 - [ ] **Roster**, if it leads — Reuse rows when their displayed values stay the same.
 - [ ] **Team Armies**, if it leads — Reuse label measurements and draw text together.
 - [ ] **Player Details**, if it leads — Reuse the visible unit icons and count badges.
+- [ ] **Pregame placeholders** — Check whether repeated samples rebuild
+  graphics while the roster still shows `?` or `Observing`. Keep cached
+  output until a displayed value changes and verify the first live sample appears.
+- [ ] **Player Details text** — The unit icons and badges are cached, but
+  visible summary and Focus rows still measure strings during drawing.
+  Reuse their fitted sizes until the text, font, or column width changes.
+- [ ] **Chat and Events** — Measure wrapping and drawing separately. Cache
+  line layout by content revision and width if wrapping is repeated, and
+  verify timestamps, emoji, and scroll position after a resize.
+- [ ] **Roster overlays** — Measure the live overlays separately from the
+  cached rows. Check whether static portions can be replayed while hover
+  and camera indicators still respond immediately.
 - [ ] Repeat the changed window's short check. Compare draw time and allocations
   before and after with the full graphics enabled.
 
@@ -112,6 +128,17 @@ source and the rebuilt download together so the raw GitHub link stays current.
 
 #### 5. Follow up where it still feels slow — Codex
 
+- [ ] **Mouse hit testing** — Use cached window bounds to reject pointer misses
+  before running panel-specific checks. Refresh the bounds when layout changes
+  and verify click priority, scrolling, and dragging.
+- [ ] **Initial minimap placement** — Read the minimap bounds before Scouter
+  first draws in each match, including with PiP enabled. Remove recurring
+  geometry reads for window avoidance and allow users to move panels under
+  the minimap afterward. Verify minimap input still works.
+- [ ] **Match data sampling** — Check the cost and frequency of roster unit
+  scans and toolbar team counts. If they show up in the profile, reuse
+  equivalent counts or spread independent refreshes across frames while
+  preserving the sampling intervals used by Focus and army-loss tracking.
 - [ ] If dragging or resizing causes a spike, measure it and try an outline preview.
 - [ ] If Scouter is still much slower during normal viewing, use the report to
   pick the next window. Consider an optional Performance mode if the gap persists.
