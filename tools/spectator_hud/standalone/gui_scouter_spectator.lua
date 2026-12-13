@@ -4,7 +4,9 @@ local widget = widget
 BAR = BAR or { Utilities = Spring.Utilities, I18N = Spring.I18N }
 local S = { factories = {}, children = {}, saved = {}, privateGlobals = {}, clearGlobals = {}, enabledKey = "ScouterSpectatorEnabled" }
 function widget:GetInfo()
-	return { name = "Scouter_Spectator", desc = "Standalone spectator controls and analysis. Use the scouter icon beside the top menu to switch on/off.",
+	local version = "1.1"
+	return { name = "Scouter_Spectator", version = version,
+		desc = "v" .. version .. " Performance Overhaul. Spectator controls and analysis. Use the Scouter icon beside the top menu to switch on/off.",
 		author = "26Projects, Codex; BAR controls by their original authors", date = "December 2026",
 		license = "GNU GPL, v2 or later", layer = 0, enabled = false,
 		replaces = Spring.GetSpectatingState() and Spring.GetConfigInt(S.enabledKey, 1) == 1 and {
@@ -354,19 +356,65 @@ function S.headerTextSize(toolbarScale, nominalSize)
 	return nominalSize * math.min(1.2, reference / toolbarScale)
 end
 
-function S.drawPanelBackground(left, bottom, right, top, opacity, toolbar)
-	if toolbar then opacity = math.max(0.2, opacity) end
-	if opacity <= 0 or bottom >= top then return end
-	local draw = WG.FlowUI and WG.FlowUI.Draw
+function S.cachedPaint(cache, key, painter, ...)
+	if not cache or not gl.CreateList or not gl.CallList or not gl.DeleteList then
+		painter(...)
+		return
+	end
+	local entry = cache[key]
+	if not entry then
+		entry = {}
+		cache[key] = entry
+	end
+	local count = select("#", ...)
+	local changed = entry.painter ~= painter or entry.count ~= count
+	if not changed then
+		for index = 1, count do
+			if entry[index] ~= select(index, ...) then changed = true; break end
+		end
+	end
+	if changed then
+		if entry.list then gl.DeleteList(entry.list) end
+		for index = 1, count do entry[index] = select(index, ...) end
+		for index = count + 1, entry.count or count do entry[index] = nil end
+		entry.painter, entry.count = painter, count
+		local list = gl.CreateList(painter, ...)
+		entry.list = list and list ~= 0 and list or nil
+	end
+	if entry.list then gl.CallList(entry.list) else painter(...) end
+end
+
+function S.deletePaintCache(cache)
+	if not cache then return end
+	for _, entry in pairs(cache) do
+		if entry.list then gl.DeleteList(entry.list) end
+	end
+end
+
+function S.paintPanelBackground(left, bottom, right, top, opacity, element)
 	gl.Texture(false)
 	gl.Color(1, 1, 1, 1)
-	if draw and draw.Element then
-		draw.Element(left, bottom, right, top, 1, 1, 1, 1, 1, 1, 1, 1, opacity)
+	if element then
+		element(left, bottom, right, top, 1, 1, 1, 1, 1, 1, 1, 1, opacity)
 	else
 		gl.Color(0.08, 0.09, 0.1, opacity)
 		gl.Rect(left, bottom, right, top)
 		gl.Color(1, 1, 1, 1)
 	end
+end
+
+function S.drawPanelBackground(left, bottom, right, top, opacity, toolbar)
+	if toolbar then opacity = math.max(0.2, opacity) end
+	if opacity <= 0 or bottom >= top then return end
+	local flow = WG.FlowUI
+	local element = flow and flow.Draw and flow.Draw.Element
+	local owner = S.paintOwner
+	local cache = owner and owner.paintCache
+	local index = S.paintIndex
+	if owner then S.paintIndex = index + 1 end
+	S.cachedPaint(cache, index, S.paintPanelBackground, left, bottom, right, top, opacity, element,
+		flow and flow.vsx, flow and flow.vsy, flow and flow.scale, flow and flow.elementPadding,
+		flow and flow.elementCorner, flow and flow.tileSize, flow and flow.tileOpacity)
 end
 
 S.manualFontSizes = {}
@@ -1859,7 +1907,8 @@ function rowLayout.drawCachedRoster()
 		end
 		if changed then
 			if rowLayout.paintList then gl.DeleteList(rowLayout.paintList) end
-			rowLayout.paintList = gl.CreateList and gl.CreateList(rowLayout.drawRoster) or nil
+			local list = gl.CreateList and gl.CreateList(rowLayout.drawRoster)
+			rowLayout.paintList = list and list ~= 0 and list or nil
 			rowLayout.paintValues, rowLayout.paintFont = values, font
 		end
 	end
@@ -2305,8 +2354,11 @@ local function toolbarReadout(section, text)
 	if not text then return end
 	local slot = WG.spectatorHUD.GetHeaderSlot(section)
 	if not slot then return end
-	local top, left, bottom, right, scale = unpack(slot)
 	local font = WG.fonts.getFont("fonts/exo2/Exo2-Bold.ttf")
+	S.cachedPaint(S.paintOwner and S.paintOwner.paintCache, section, S.paintToolbarReadout, text, font, unpack(slot))
+end
+
+function S.paintToolbarReadout(text, font, top, left, bottom, right, scale)
 	local size = math.min(11 * scale, (right - left - 8 * scale) / math.max(1, font:GetTextWidth(text)))
 	gl.Color(1, 1, 1, 1)
 	font:Begin()
@@ -3491,8 +3543,15 @@ local function updateCurrentTrackCache(track)
 	nextMusicSwitchCheckFrame = 0
 end
 
+function S.paintMusicBackground(element, left, bottom, right, top)
+	element(left, bottom, right, top, 1, 0, 0, 1, 1, 1, 0, 1)
+end
+
 local function drawBackground()
-	UiElement(left, bottom, right, top, 1, 0, 0, 1, 1, 1, 0, 1, nil, nil, nil, nil)
+	local flow = WG.FlowUI
+	S.cachedPaint(S.paintOwner and S.paintOwner.paintCache, "musicBackground", S.paintMusicBackground,
+		UiElement, left, bottom, right, top, flow.vsx, flow.vsy, flow.scale, flow.elementPadding,
+		flow.elementCorner, flow.tileSize, flow.tileOpacity, flow.opacity)
 	borderPadding = bgpadding
 	borderPaddingRight = borderPadding
 	if right >= vsx - 0.2 then
@@ -5176,23 +5235,29 @@ function widget:Update(dt)
 	end
 end
 
-local function toolbarCameraButton(bounds, label, active, ready, scale)
-	local l, b, r, t = unpack(bounds)
-	local draw = WG.FlowUI.Draw
+function S.paintCameraButton(button, buttonFont, l, b, r, t, label, active, ready, scale, maxSize)
 	gl.Texture(false)
 	gl.Color(1, 1, 1, 1)
-	draw.Button(l, b, r, t)
+	button(l, b, r, t)
 	if active or ready then
 		gl.Color(active and 0.62 or 0.06, active and 0.09 or 0.48, 0.10, 0.75)
 		gl.Rect(l + scale, b + scale, r - scale, t - scale)
 	end
-	local size = math.min(S.headerTextSize(scale, 10) * scale, (r - l - 4 * scale) / math.max(1, font:GetTextWidth(label)))
+	local size = math.min(maxSize, (r - l - 4 * scale) / math.max(1, buttonFont:GetTextWidth(label)))
 	gl.Color(1, 1, 1, 1)
-	font:Begin()
-	font:SetTextColor(1, 1, 1, 1)
-	font:SetOutlineColor(0, 0, 0, 1)
-	font:Print(label, (l + r) / 2, (t + b) / 2 - size * 0.33, size, "oc")
-	font:End()
+	buttonFont:Begin()
+	buttonFont:SetTextColor(1, 1, 1, 1)
+	buttonFont:SetOutlineColor(0, 0, 0, 1)
+	buttonFont:Print(label, (l + r) / 2, (t + b) / 2 - size * 0.33, size, "oc")
+	buttonFont:End()
+end
+
+local function toolbarCameraButton(key, bounds, label, active, ready, scale)
+	local l, b, r, t = unpack(bounds)
+	local flow = WG.FlowUI
+	S.cachedPaint(S.paintOwner and S.paintOwner.paintCache, key, S.paintCameraButton,
+		flow.Draw.Button, font, l, b, r, t, label, active, ready, scale, S.headerTextSize(scale, 10) * scale,
+		flow.vsx, flow.vsy, flow.scale, flow.buttonPadding, flow.elementCorner, flow.opacity)
 end
 
 local function toolbarCameraBounds()
@@ -5215,15 +5280,15 @@ end
 function widget:DrawScreen()
 	local scale = toolbarCameraBounds()
 	if not scale then return end
-	toolbarCameraButton(toggleButton2, BAR.I18N(toggled2 and "ui.playerTV.globalView" or "ui.playerTV.playerView"), toggled2, false, scale)
+	toolbarCameraButton("playerView", toggleButton2, BAR.I18N(toggled2 and "ui.playerTV.globalView" or "ui.playerTV.playerView"), toggled2, false, scale)
 	if toggleButton3 then
-		toolbarCameraButton(toggleButton3, BAR.I18N("ui.playerTV.playerCamera"), false, false, scale)
+		toolbarCameraButton("playerCamera", toggleButton3, BAR.I18N("ui.playerTV.playerCamera"), false, false, scale)
 	end
 	if toggleButton then
 		local active = toggled or lockPlayerID
 		local label = not active and "ui.playerTV.playerTV"
 			or (nextTrackingPlayerChange - os.clock() > -1 and "ui.playerTV.cancelPlayerTV" or "ui.playerTV.cancelCamera")
-		toolbarCameraButton(toggleButton, BAR.I18N(label), active, not active, scale)
+		toolbarCameraButton("playerTV", toggleButton, BAR.I18N(label), not not active, not active, scale)
 	end
 end
 
@@ -15694,6 +15759,32 @@ function widget:GetTooltip(x, y)
 	return "Scroll for chat history"
 end
 
+function state.scouterPaintRows(window, usedFont, scale)
+	for row = 1, window.visibleRows do
+		local item = window.rows[window.offset + row]
+		if item then
+			local y = window.rowTop - (window.fontSize + (row - 1) * window.lineHeight) * scale
+			if window.showTimestamps and item.frame then
+				local seconds = math.floor(item.frame / Game.gameSpeed)
+				state.scouterUiText(string.format("%02d:%02d", math.floor(seconds / 60), seconds % 60),
+					window.left + 8 * scale, y, (window.fontSize - 1) * scale, "o")
+			end
+		end
+	end
+	for row = 1, window.visibleRows do
+		local item = window.rows[window.offset + row]
+		if item then
+			local y = window.rowTop - (window.fontSize + (row - 1) * window.lineHeight) * scale
+			if item.name then
+				ChatEmoji.DrawRichText(usedFont, item.name, window.left + window.textInset * scale,
+					y, item.nameSize * scale, "o", { 0, 0, 0, 1 })
+			end
+			ChatEmoji.DrawRichText(usedFont, item.text, window.left + window.textInset * scale + (item.nameWidth or 0), y,
+				window.fontSize * scale, "o", { 0, 0, 0, 1 })
+		end
+	end
+end
+
 function widget:DrawScreen()
 	if Spring.IsGUIHidden() or __spectator_chat_chobbyInterface then return end
 	if not state.scouterLayout() then return end
@@ -15723,29 +15814,9 @@ function widget:DrawScreen()
 	state.scouterDrawVisibility()
 	local scale = window.scale
 	if not window.hideBody then
-	for row = 1, window.visibleRows do
-		local item = window.rows[window.offset + row]
-		if item then
-			local y = window.rowTop - (window.fontSize + (row - 1) * window.lineHeight) * scale
-			if window.showTimestamps and item.frame then
-				local seconds = math.floor(item.frame / Game.gameSpeed)
-				state.scouterUiText(string.format("%02d:%02d", math.floor(seconds / 60), seconds % 60),
-					window.left + 8 * scale, y, (window.fontSize - 1) * scale, "o")
-			end
-		end
-	end
-	for row = 1, window.visibleRows do
-		local item = window.rows[window.offset + row]
-		if item then
-			local y = window.rowTop - (window.fontSize + (row - 1) * window.lineHeight) * scale
-			if item.name then
-				ChatEmoji.DrawRichText(font, item.name, window.left + window.textInset * scale,
-					y, item.nameSize * scale, "o", { 0, 0, 0, 1 })
-			end
-			ChatEmoji.DrawRichText(font, item.text, window.left + window.textInset * scale + (item.nameWidth or 0), y,
-				window.fontSize * scale, "o", { 0, 0, 0, 1 })
-		end
-	end
+	S.cachedPaint(self.paintCache, "chatRows", state.scouterPaintRows, window, font, scale,
+		window.rows, window.visibleRows, window.offset, window.rowTop, window.left, window.fontSize,
+		window.lineHeight, window.textInset, window.showTimestamps)
 	if window.scroller then
 		local x, y = Spring.GetMouseState()
 		window.scroller:draw(window.scroller:isOverThumb(x, y))
@@ -15905,16 +15976,16 @@ return widget
 end
 
 S.factories.indicators = function(widget)
-local commanderDefs, rect = {}, nil
+local commanderDefs, rect = {}, {}
 local allied, enemy, wind, rotation, elapsed, viewedAlly = 0, 0, 0, 0, 1, nil
 local tidalText
 
 local function layout()
 	local hud = WG.spectatorHUD
 	local slot = hud and hud.GetHeaderSlot and hud.GetHeaderSlot("indicators")
-	if not slot then rect = nil; return end
-	rect = { slot[2], slot[3], slot[4], slot[1], slot[5],
-		commanderLeft = slot.commanderLeft or slot[2] + 70 * slot[5], tidalLeft = slot.tidalLeft }
+	if not slot then return end
+	rect[1], rect[2], rect[3], rect[4], rect[5] = slot[2], slot[3], slot[4], slot[1], slot[5]
+	rect.commanderLeft, rect.tidalLeft = slot.commanderLeft or slot[2] + 70 * slot[5], slot.tidalLeft
 	return rect
 end
 
@@ -16205,25 +16276,31 @@ end
 
 local neutralArmyColor = { 0.45, 0.45, 0.45 }
 
-function S.drawArmyComparison(domain, a, b, left, right, y, font, fontSize, scale, colors, label, teamLabels, labelWidth, showLabels)
-	local draw = WG.FlowUI.Draw
+do
+local low, high = { 0, 0, 0, 1 }, { 0, 0, 0, 1 }
+function S.drawArmyBadge(scale, x1, y1, x2, y2, r, g, b)
+	local draw = WG.FlowUI and WG.FlowUI.Draw
+	gl.Color(0.025, 0.025, 0.025, 1)
+	if draw and draw.RectRound then
+		draw.RectRound(x1, y1, x2, y2, 2 * scale, 1, 1, 1, 1)
+		low[1], low[2], low[3] = r * 0.45, g * 0.45, b * 0.45
+		high[1], high[2], high[3] = r * 0.85, g * 0.85, b * 0.85
+		draw.RectRound(x1 + scale, y1 + scale, x2 - scale, y2 - scale, scale, 1, 1, 1, 1,
+			low, high)
+	else
+		gl.Rect(x1, y1, x2, y2)
+		gl.Color(r * 0.6, g * 0.6, b * 0.6, 1)
+		gl.Rect(x1 + scale, y1 + scale, x2 - scale, y2 - scale)
+		gl.Color(r * 0.85, g * 0.85, b * 0.85, 1)
+		gl.Rect(x1 + scale, y2 - 2 * scale, x2 - scale, y2 - scale)
+	end
+end
+end
+
+function S.drawArmyComparison(domain, a, b, left, right, y, font, fontSize, scale, colors, label, teamLabels, labelWidth, showLabels, skipTooltip)
 	local function compact(value)
 		if value >= 1000000 then return string.format("%.1fm", value / 1000000) end
 		return value >= 1000 and string.format("%.1fk", value / 1000) or string.format("%.0f", value)
-	end
-	local function badge(x1, x2, color)
-		gl.Color(0.025, 0.025, 0.025, 1)
-		if draw.RectRound then
-			draw.RectRound(x1, y - 4 * scale, x2, y + fontSize * scale, 2 * scale, 1, 1, 1, 1)
-			draw.RectRound(x1 + scale, y - 3 * scale, x2 - scale, y + (fontSize - 1) * scale, scale, 1, 1, 1, 1,
-				{ color[1] * 0.45, color[2] * 0.45, color[3] * 0.45, 1 }, { color[1] * 0.85, color[2] * 0.85, color[3] * 0.85, 1 })
-		else
-			gl.Rect(x1, y - 4 * scale, x2, y + fontSize * scale)
-			gl.Color(color[1] * 0.6, color[2] * 0.6, color[3] * 0.6, 1)
-			gl.Rect(x1 + scale, y - 3 * scale, x2 - scale, y + (fontSize - 1) * scale)
-			gl.Color(color[1] * 0.85, color[2] * 0.85, color[3] * 0.85, 1)
-			gl.Rect(x1 + scale, y + (fontSize - 2) * scale, x2 - scale, y + (fontSize - 1) * scale)
-		end
 	end
 	local x1 = left + labelWidth
 	local share, lead = S.bars.balance(a.value, b.value)
@@ -16231,38 +16308,41 @@ function S.drawArmyComparison(domain, a, b, left, right, y, font, fontSize, scal
 	gl.Texture(false); gl.Color(0.025, 0.025, 0.025, 1)
 	gl.Rect(x1 - scale, y - 4 * scale, right + scale, y + fontSize * scale)
 	gl.Color(0.14, 0.15, 0.16, 1); gl.Rect(x1, y - 3 * scale, right, y + (fontSize - 1) * scale)
-	for index, bounds in ipairs({ { x1, split }, { split, right } }) do
+	for index = 1, 2 do
+		local start, finish = index == 1 and x1 or split, index == 1 and split or right
 		local color = (index == 1 and a.value or b.value) > 0 and colors[index] or neutralArmyColor
 		gl.Color(color[1] * 0.4, color[2] * 0.4, color[3] * 0.4, 1)
-		gl.Rect(bounds[1], y - 3 * scale, bounds[2], y + (fontSize - 1) * scale)
+		gl.Rect(start, y - 3 * scale, finish, y + (fontSize - 1) * scale)
 		gl.Color(color[1] * 0.7, color[2] * 0.7, color[3] * 0.7, 1)
-		gl.Rect(bounds[1], y + scale, bounds[2], y + (fontSize - 5) * scale)
+		gl.Rect(start, y + scale, finish, y + (fontSize - 5) * scale)
 	end
 	local aText, bText = compact(a.value), compact(b.value)
 	local endWidth = math.max(42, font:GetTextWidth(aText) * (fontSize - 1) + 8, font:GetTextWidth(bText) * (fontSize - 1) + 8) * scale
-	badge(x1, x1 + endWidth, colors[1])
-	badge(right - endWidth, right, colors[2])
+	S.drawArmyBadge(scale, x1, y - 4 * scale, x1 + endWidth, y + fontSize * scale, unpack(colors[1]))
+	S.drawArmyBadge(scale, right - endWidth, y - 4 * scale, right, y + fontSize * scale, unpack(colors[2]))
 	local center = math.max(x1 + endWidth + 22 * scale, math.min(right - endWidth - 22 * scale, split))
-	badge(center - 20 * scale, center + 20 * scale, a.value == b.value and neutralArmyColor or colors[a.value > b.value and 1 or 2])
+	local leadColor = a.value == b.value and neutralArmyColor or colors[a.value > b.value and 1 or 2]
+	S.drawArmyBadge(scale, center - 20 * scale, y - 4 * scale, center + 20 * scale, y + fontSize * scale, unpack(leadColor))
 	gl.Color(1, 1, 1, 1); gl.Texture(armyStyles[domain].icon)
 	gl.TexRect(left, y - 4 * scale, left + 18 * scale, y + 14 * scale); gl.Texture(false)
 	if showLabels then label(domain, left + 22 * scale, y, fontSize - 1) end
 	label(aText, x1 + 4 * scale, y, fontSize - 1)
 	label(bText, right - 4 * scale, y, fontSize - 1, "or")
 	label(lead, center, y, fontSize - 2, "oc")
+	if skipTooltip then return end
 	return domain .. " army\n" .. (teamLabels and teamLabels[1] or "Team 1") .. ": " .. a.count .. " units, " .. aText .. " value\n" .. (teamLabels and teamLabels[2] or "Team 2") .. ": " .. b.count .. " units, " .. bText
 		.. " value\nCenter: percentage lead. Values include construction progress."
 end
 
-function S.drawArmyStacked(domain, sides, left, right, y, font, fontSize, scale, colors, label, labelWidth, showLabels)
+function S.drawArmyStacked(domain, sides, left, right, y, font, fontSize, scale, colors, label, labelWidth, showLabels, skipTooltip)
 	local x1, total = left + labelWidth, 0
 	for _, side in ipairs(sides) do total = total + side.army[domain].value end
 	gl.Texture(false); gl.Color(0.025, 0.025, 0.025, 1)
 	gl.Rect(x1 - scale, y - 4 * scale, right + scale, y + fontSize * scale)
 	gl.Color(0.14, 0.15, 0.16, 1); gl.Rect(x1, y - 3 * scale, right, y + (fontSize - 1) * scale)
-	local cursor, tooltip = x1, { domain .. " army: all teams" }
-	for index, side in ipairs(sides) do
-		local army, color = side.army[domain], colors[index]
+	local cursor, tooltip = x1, not skipTooltip and { domain .. " army: all teams" }
+	for _, side in ipairs(sides) do
+		local army, color = side.army[domain], colors[side.teamID]
 		local share = total > 0 and army.value / total or 0
 		local edge = cursor + (right - x1) * share
 		if edge > cursor then
@@ -16277,14 +16357,16 @@ function S.drawArmyStacked(domain, sides, left, right, y, font, fontSize, scale,
 			end
 		end
 		cursor = edge
-		tooltip[#tooltip + 1] = "Team " .. (side.ally + 1) .. ": " .. army.count .. " units, "
-			.. string.format("%.0f", army.value) .. " value, " .. string.format("%.1f%%", share * 100)
+		if tooltip then
+			tooltip[#tooltip + 1] = "Team " .. (side.ally + 1) .. ": " .. army.count .. " units, "
+				.. string.format("%.0f", army.value) .. " value, " .. string.format("%.1f%%", share * 100)
+		end
 	end
 	gl.Color(1, 1, 1, 1); gl.Texture(armyStyles[domain].icon)
 	gl.TexRect(left, y - 4 * scale, left + 18 * scale, y + 14 * scale); gl.Texture(false)
 	if showLabels then label(domain, left + 22 * scale, y, fontSize - 1) end
 	if total == 0 then label("No army observed", (x1 + right) / 2, y, fontSize - 1, "oc") end
-	return table.concat(tooltip, "\n")
+	return tooltip and table.concat(tooltip, "\n")
 end
 
 S.factories.teamArmy = function(widget)
@@ -16296,6 +16378,61 @@ window.vertical = true
 window.orientationSizes = {}
 local domainOrder = { "Land", "Air", "Sea" }
 local sides, hits, elapsed = {}, {}, 5
+local drawText = { entries = {}, count = 0, widths = {} }
+local colors, comparisonColors, comparisonNames, comparisonBars = {}, {}, {}, {}
+
+function drawText:GetTextWidth(value)
+	local width = self.widths[value]
+	if width == nil then
+		width = self.font:GetTextWidth(value)
+		self.widths[value] = width
+	end
+	return width
+end
+
+function drawText.queue(value, x, y, size, options)
+	local index = drawText.count + 1
+	local entry = drawText.entries[index] or {}
+	drawText.entries[index], drawText.count = entry, index
+	entry.value, entry.x, entry.y, entry.size, entry.options = value, x, y, size, options or "o"
+end
+
+function drawText.flush()
+	if drawText.count == 0 then return end
+	gl.Texture(false)
+	gl.Color(1, 1, 1, 1)
+	local font = drawText.font
+	font:Begin()
+	font:SetTextColor(1, 1, 1, 1)
+	font:SetOutlineColor(0, 0, 0, 1)
+	for index = 1, drawText.count do
+		local entry = drawText.entries[index]
+		font:Print(entry.value, entry.x, entry.y, entry.size, entry.options)
+	end
+	font:End()
+	drawText.count = 0
+end
+
+function drawText.label(value, x, y, size, options)
+	drawText.queue(value, x, y, size * window.scale, options)
+end
+
+function drawText.metricLabel(value, x, y, size, options)
+	drawText.label(value, x, y, size + window.fontSize - 11, options)
+end
+
+function drawText.toolbarLabel(value, x, y, size, options)
+	drawText.queue(value, x, y, size * window.toolbarScale, options)
+end
+
+local function teamColor(teamID)
+	local color = colors[teamID]
+	if not color then
+		color = {}
+		colors[teamID] = color
+	end
+	return color
+end
 local teamBarModel, metricBars = S.bars, nil
 local metricDefinitions = teamBarModel.definitions(UnitDefs)
 local neutralWhenEmpty = { armyValue = true, armyLosses = true, damageDealt = true }
@@ -16357,6 +16494,7 @@ local function sampleLosses()
 end
 
 local function sample()
+	drawText.widths = {}
 	sides = S.playerModel.teamArmies(Spring, definitions)
 	metricBars = window.showMetrics and teamBarModel.collect(Spring, metricDefinitions, select(2, Spring.GetSpectatingState()), Game.mapSizeX, Game.mapSizeZ) or nil
 	sampleLosses()
@@ -16389,21 +16527,6 @@ local function compact(value)
 	return tostring(math.floor(value + 0.5))
 end
 
-local function metricBadge(scale, x1, y1, x2, y2, r, g, b)
-	local draw = WG.FlowUI and WG.FlowUI.Draw
-	gl.Color(0.025, 0.025, 0.025, 1)
-	if draw and draw.RectRound then
-		draw.RectRound(x1, y1, x2, y2, 2 * scale, 1, 1, 1, 1)
-		draw.RectRound(x1 + scale, y1 + scale, x2 - scale, y2 - scale, scale, 1, 1, 1, 1,
-			{ r * 0.45, g * 0.45, b * 0.45, 1 }, { r * 0.85, g * 0.85, b * 0.85, 1 })
-	else
-		gl.Rect(x1, y1, x2, y2)
-		gl.Color(r * 0.6, g * 0.6, b * 0.6, 1)
-		gl.Rect(x1 + scale, y1 + scale, x2 - scale, y2 - scale)
-		gl.Color(r * 0.85, g * 0.85, b * 0.85, 1)
-		gl.Rect(x1 + scale, y2 - 2 * scale, x2 - scale, y2 - scale)
-	end
-end
 
 local function drawTeamBars(teamBars, metrics, left, right, metricTop, label, font, labelWidth)
 	if not teamBars then return end
@@ -16429,7 +16552,7 @@ local function drawTeamBars(teamBars, metrics, left, right, metricTop, label, fo
 				local value = side.values[metric.key]
 				local share = known and (total > 0 and value / total or (neutralWhenEmpty[metric.key] and 0 or 1 / #teamBars)) or 0
 				local finish = start + (x2 - x1) * share
-				local r, g, b = Spring.GetTeamColor(side.teamID)
+				local r, g, b = unpack(teamColor(side.teamID))
 				gl.Color(r * 0.4, g * 0.4, b * 0.4, 1)
 				gl.Rect(start, cy - 3 * scale, finish, cy + (window.fontSize - 1) * scale)
 				gl.Color(r * 0.7, g * 0.7, b * 0.7, 1)
@@ -16459,7 +16582,7 @@ local function drawTeamBars(teamBars, metrics, left, right, metricTop, label, fo
 				local start = sideIndex == 1 and x1 or rightStart
 				local finish = sideIndex == 1 and leftEnd or x2
 				local value = teamBars[sideIndex].values[metric.key]
-				local r, g, blue = Spring.GetTeamColor(teamBars[sideIndex].teamID)
+				local r, g, blue = unpack(teamColor(teamBars[sideIndex].teamID))
 				if neutralWhenEmpty[metric.key] and (not value or value <= 0) then r, g, blue = unpack(neutralArmyColor) end
 				gl.Color(r * 0.4, g * 0.4, blue * 0.4, 1)
 				gl.Rect(start, cy - 3 * scale, finish, cy + (window.fontSize - 1) * scale)
@@ -16471,21 +16594,21 @@ local function drawTeamBars(teamBars, metrics, left, right, metricTop, label, fo
 			local endWidth = math.min((x2 - x1) * 0.32, math.max(42,
 				math.max(font:GetTextWidth(aText), font:GetTextWidth(bText)) * (window.fontSize - 1) + 8) * scale)
 			local knobWidth = math.min((x2 - x1) * 0.15, math.max(20, font:GetTextWidth(lead) * (window.fontSize - 2) / 2 + 4) * scale)
-			local ar, ag, ab = Spring.GetTeamColor(teamBars[1].teamID)
-			local br, bg, bb = Spring.GetTeamColor(teamBars[2].teamID)
+			local ar, ag, ab = unpack(teamColor(teamBars[1].teamID))
+			local br, bg, bb = unpack(teamColor(teamBars[2].teamID))
 			if neutralWhenEmpty[metric.key] then
 				if a == nil then ar, ag, ab = unpack(neutralArmyColor) end
 				if b == nil then br, bg, bb = unpack(neutralArmyColor) end
 			end
-			metricBadge(scale, x1, cy - 4 * scale, x1 + endWidth, cy + window.fontSize * scale, ar, ag, ab)
-			metricBadge(scale, x2 - endWidth, cy - 4 * scale, x2, cy + window.fontSize * scale, br, bg, bb)
+			S.drawArmyBadge(scale, x1, cy - 4 * scale, x1 + endWidth, cy + window.fontSize * scale, ar, ag, ab)
+			S.drawArmyBadge(scale, x2 - endWidth, cy - 4 * scale, x2, cy + window.fontSize * scale, br, bg, bb)
 			local knobCenter = math.max(x1 + endWidth + knobWidth + scale, math.min(x2 - endWidth - knobWidth - scale, split))
 			local kr, kg, kb = 0.45, 0.45, 0.45
 			if a and b and a ~= b then
 				local leftAhead = (a < b) == (metric.lowerIsBetter == true)
-				kr, kg, kb = Spring.GetTeamColor(teamBars[leftAhead and 1 or 2].teamID)
+				kr, kg, kb = unpack(teamColor(teamBars[leftAhead and 1 or 2].teamID))
 			end
-			metricBadge(scale, knobCenter - knobWidth, cy - 4 * scale, knobCenter + knobWidth, cy + window.fontSize * scale, kr, kg, kb)
+			S.drawArmyBadge(scale, knobCenter - knobWidth, cy - 4 * scale, knobCenter + knobWidth, cy + window.fontSize * scale, kr, kg, kb)
 			gl.Color(1, 1, 1, 1)
 			label(aText, x1 + 4 * scale, cy, 10)
 			label(bText, x2 - 4 * scale, cy, 10, "or")
@@ -16661,6 +16784,7 @@ local function drawAdjust(label, font)
 		label(allTeams() and "All teams" or "Compare", window.left + 167 * rowScale, y, labelSize, "oc")
 		label("Left: " .. teamName(a), window.left + 280 * rowScale, y, labelSize, "oc")
 		label("Right: " .. teamName(b), window.left + 394 * rowScale, y, labelSize, "oc")
+		drawText.flush()
 		S.drawFontSlider("teamArmy", window.left, window.controlsBottom + 12 * scale, scale, window.fontSize)
 		local sliderY = window.controlsTop - 14 * scale
 		gl.Color(0.4, 0.42, 0.44, 1); gl.Rect(window.fadeLeft, sliderY - scale, window.fadeRight, sliderY + scale)
@@ -16677,6 +16801,7 @@ local function drawAdjust(label, font)
 			if draw.Button then draw.Button(window.teamMenuLeft, top - 18 * scale, window.teamMenuRight, top) end
 			label(teamName(side), window.teamMenuLeft + 6 * scale, top - 13 * scale, 10)
 		end
+		drawText.flush()
 		if window.teamScroller then window.teamScroller:draw(false) end
 	end
 	gl.Color(1, 1, 1, 1)
@@ -16702,7 +16827,10 @@ function widget:GetTooltip(x, y)
 	if y >= window.top - 24 * window.toolbarScale then return "Drag to move team armies. Hide/Show keeps the header available." end
 	if S.cornerDirection(x, y, window.left, window.bottom, window.right, window.scale) then return "Drag to resize team armies" end
 	if y >= window.bodyBottom then
-		for _, hit in ipairs(hits) do if x >= hit[1] and x <= hit[3] and y >= hit[2] and y <= hit[4] then return hit.text end end
+		for index = 1, #domainOrder do
+			local hit = hits[index]
+			if hit and hit.text and x >= hit[1] and x <= hit[3] and y >= hit[2] and y <= hit[4] then return hit.text end
+		end
 	end
 	return "Team army makeup: Land / Sea / Air"
 end
@@ -16712,22 +16840,10 @@ function widget:DrawScreen()
 	S.recordWindow(self, window.left, window.bottom, window.right, window.top)
 	local scale, toolbarScale, draw = window.scale, window.toolbarScale, WG.FlowUI.Draw
 	local font = WG.fonts.getFont(window.bold and "fonts/exo2/Exo2-Bold.ttf" or "fonts/Exo2-Regular.otf", 1, 0.2, 2)
-	local function label(value, x, y, size, options)
-		gl.Color(1, 1, 1, 1); font:Begin(); font:SetTextColor(1, 1, 1, 1); font:SetOutlineColor(0, 0, 0, 1)
-		font:Print(value, x, y, size * scale, options or "o"); font:End(); font:SetTextColor(1, 1, 1, 1)
+	if drawText.font ~= font then
+		drawText.font, drawText.widths, drawText.widest = font, {}, nil
 	end
-	local function metricLabel(value, x, y, size, options, red, green, blue)
-		gl.Color(1, 1, 1, 1)
-		font:Begin()
-		font:SetTextColor(red or 1, green or 1, blue or 1, 1)
-		font:SetOutlineColor(0, 0, 0, 1)
-		font:Print(tostring(value), x, y, (size + window.fontSize - 11) * scale, options or "o")
-		font:End()
-		font:SetTextColor(1, 1, 1, 1)
-	end
-	local function toolbarLabel(value, x, y, size, options)
-		label(value, x, y, size * toolbarScale / scale, options)
-	end
+	local toolbarLabel = drawText.toolbarLabel
 	gl.Texture(false); gl.Color(1, 1, 1, 1)
 	if not window.hidden then S.drawPanelBackground(window.left, window.bottom, window.right, window.top, window.opacity) end
 	S.drawPanelBackground(window.left, window.top - 24 * toolbarScale, window.right, window.top, window.opacity, true)
@@ -16738,77 +16854,102 @@ function widget:DrawScreen()
 	toolbarLabel("Team armies", window.left + 8 * toolbarScale, window.top - 17 * toolbarScale, S.headerTextSize(toolbarScale, 12))
 	toolbarLabel("Adjust UI", (window.adjustLeft + window.adjustRight) / 2, window.top - 16 * toolbarScale, S.headerTextSize(toolbarScale, 10), "oc")
 	toolbarLabel(window.hidden and "Show" or "Hide", (window.hideLeft + window.hideRight) / 2, window.top - 16 * toolbarScale, S.headerTextSize(toolbarScale, 10), "oc")
-	hits = {}
-	if window.hidden then drawAdjust(toolbarLabel, font); return end
+	drawText.flush()
+	if window.hidden then
+		for _, hit in ipairs(hits) do hit.text = nil end
+		drawAdjust(toolbarLabel, drawText)
+		return
+	end
 	local a, b = selectedPair()
-	local colors = {}
-	for index, side in ipairs(sides) do colors[index] = { Spring.GetTeamColor(side.teamID) } end
+	local stacked = allTeams()
+	for _, side in ipairs(sides) do
+		local color = teamColor(side.teamID)
+		color[1], color[2], color[3] = Spring.GetTeamColor(side.teamID)
+	end
+	if metricBars then
+		for _, side in ipairs(metricBars) do
+			local color = teamColor(side.teamID)
+			color[1], color[2], color[3] = Spring.GetTeamColor(side.teamID)
+		end
+	end
 	gl.Scissor(math.floor(window.left), math.floor(window.bodyBottom), math.floor(window.w), math.max(0, math.floor(window.controlsTop - window.bodyBottom)))
 	local labelWidth = 24 * scale
 	if window.showLabels then
-		local widest = 0
-		for _, domain in ipairs(S.playerModel.armyDomains) do widest = math.max(widest, font:GetTextWidth(domain)) end
-		for _, metrics in ipairs(metricGroups) do
-			for _, metric in ipairs(metrics) do widest = math.max(widest, font:GetTextWidth(metric.label or "")) end
+		if not drawText.widest then
+			local widest = 0
+			for _, domain in ipairs(domainOrder) do widest = math.max(widest, drawText:GetTextWidth(domain)) end
+			for _, metrics in ipairs(metricGroups) do
+				for _, metric in ipairs(metrics) do widest = math.max(widest, drawText:GetTextWidth(metric.label or "")) end
+			end
+			drawText.widest = widest
 		end
-		labelWidth = (28 + widest * (window.fontSize - 1)) * scale
+		labelWidth = (28 + drawText.widest * (window.fontSize - 1)) * scale
 	end
 	local bars = metricBars
-	if bars and not allTeams() then
+	if bars and not stacked then
 		local first, second
 		for _, side in ipairs(bars) do
 			if side.id == a.ally then first = side end
 			if side.id == b.ally then second = side end
 		end
-		bars = first and second and { first, second }
+		comparisonBars[1], comparisonBars[2] = first, second
+		bars = first and second and comparisonBars
 	end
 	local left, right = window.left + 8 * scale, window.right - 8 * scale
 	local rowPitch = window.rowHeight * scale
 	local metricTop = window.controlsTop + window.offset * scale
 	if bars and #bars > 2 then
 		metricTop = metricTop - rowPitch
-		metricLabel(BAR.I18N("ui.scouter.team_metrics", { default = "Team comparison bars" }), left, metricTop, 11)
+		drawText.metricLabel(BAR.I18N("ui.scouter.team_metrics", { default = "Team comparison bars" }), left, metricTop, 11)
 	end
 
 	local domainTop = metricTop
 	local domainLeft = left
 	if bars then
 		if window.vertical then
-			drawTeamBars(bars, primaryMetrics, left, right, metricTop, metricLabel, font, labelWidth)
+			drawTeamBars(bars, primaryMetrics, left, right, metricTop, drawText.metricLabel, drawText, labelWidth)
 			local secondaryTop = metricTop - #primaryMetrics * rowPitch
-			drawTeamBars(bars, secondaryMetrics, left, right, secondaryTop, metricLabel, font, labelWidth)
+			drawTeamBars(bars, secondaryMetrics, left, right, secondaryTop, drawText.metricLabel, drawText, labelWidth)
 			domainTop = secondaryTop - #secondaryMetrics * rowPitch
-			drawTeamBars(bars, mapMetrics, left, right, domainTop - #domainOrder * rowPitch, metricLabel, font, labelWidth)
+			drawTeamBars(bars, mapMetrics, left, right, domainTop - #domainOrder * rowPitch, drawText.metricLabel, drawText, labelWidth)
 		else
 			local center = (left + right) / 2
 			domainLeft = center + 8 * scale
-			drawTeamBars(bars, primaryMetrics, left, center - 8 * scale, metricTop, metricLabel, font, labelWidth)
-			drawTeamBars(bars, secondaryMetrics, domainLeft, right, metricTop, metricLabel, font, labelWidth)
+			drawTeamBars(bars, primaryMetrics, left, center - 8 * scale, metricTop, drawText.metricLabel, drawText, labelWidth)
+			drawTeamBars(bars, secondaryMetrics, domainLeft, right, metricTop, drawText.metricLabel, drawText, labelWidth)
 			local mapTop = metricTop - #secondaryMetrics * rowPitch
-			drawTeamBars(bars, mapMetrics, domainLeft, right, mapTop, metricLabel, font, labelWidth)
+			drawTeamBars(bars, mapMetrics, domainLeft, right, mapTop, drawText.metricLabel, drawText, labelWidth)
 			domainTop = mapTop - #mapMetrics * rowPitch
 		end
 	end
 
+	if not stacked then
+		comparisonColors[1], comparisonColors[2] = teamColor(a.teamID), teamColor(b.teamID)
+		comparisonNames[1], comparisonNames[2] = teamName(a), teamName(b)
+	end
 	for index, domain in ipairs(domainOrder) do
 		local y = domainTop - index * rowPitch
+		local hit = hits[index] or {}
+		local skipTooltip = hit.text and hit.sides == sides and hit.stacked == stacked and hit.a == a and hit.b == b
 		local tooltip
-		if allTeams() then
+		if stacked then
 			tooltip = S.drawArmyStacked(domain, sides, domainLeft, right,
-				y, font, window.fontSize, scale, colors, label, labelWidth, window.showLabels)
+				y, drawText, window.fontSize, scale, colors, drawText.label, labelWidth, window.showLabels, skipTooltip)
 		else
 			tooltip = S.drawArmyComparison(domain, a.army[domain], b.army[domain], domainLeft, right,
-				y, font, window.fontSize, scale,
-				{ { Spring.GetTeamColor(a.teamID) }, { Spring.GetTeamColor(b.teamID) } }, label, { teamName(a), teamName(b) }, labelWidth, window.showLabels)
+				y, drawText, window.fontSize, scale, comparisonColors, drawText.label, comparisonNames, labelWidth, window.showLabels, skipTooltip)
 		end
-		hits[#hits + 1] = { domainLeft, y - 4 * scale, right, y + window.fontSize * scale, text = tooltip }
+		hit[1], hit[2], hit[3], hit[4] = domainLeft, y - 4 * scale, right, y + window.fontSize * scale
+		hit.text, hit.sides, hit.stacked, hit.a, hit.b = tooltip or hit.text, sides, stacked, a, b
+		hits[index] = hit
 	end
+	drawText.flush()
 	gl.Scissor(false)
 	S.drawContentScrollbar(window)
 	gl.Color(0.75, 0.77, 0.8, 1)
 	S.drawCornerGrips(window.left, window.bottom, window.right, scale)
 	gl.Color(1, 1, 1, 1)
-	drawAdjust(toolbarLabel, font)
+	drawAdjust(toolbarLabel, drawText)
 end
 
 function widget:MousePress(x, y, button)
@@ -16955,8 +17096,9 @@ panel.unitScroll = { offset = 0, maximum = 0 }
 local definitions = S.playerModel.definitions(UnitDefs, S.model.definitions(UnitDefs, Game.speedModClasses), Game.speedModClasses)
 local data, rows, apm, expanded = nil, {}, {}, {}
 local hits, hitCount = {}, 0
+local iconGrid = { cells = {}, count = 0 }
 
-local function addPlayerHit(left, bottom, right, top, cell, lab, army)
+local function addPlayerHit(left, bottom, right, top, lab, army)
 	hitCount = hitCount + 1
 	local hit = hits[hitCount]
 	if not hit then
@@ -16964,8 +17106,7 @@ local function addPlayerHit(left, bottom, right, top, cell, lab, army)
 		hits[hitCount] = hit
 	end
 	hit[1], hit[2], hit[3], hit[4] = left, bottom, right, top
-	hit.cell, hit.lab, hit.army = cell, lab, army
-	return hit
+	hit.lab, hit.army = lab, army
 end
 
 local function finishPlayerHits()
@@ -17274,6 +17415,121 @@ local function text(value, x, y, size, align, neutral)
 	font:SetTextColor(1, 1, 1, 1)
 end
 
+function iconGrid.deleteList()
+	if iconGrid.list then
+		gl.DeleteList(iconGrid.list)
+		iconGrid.list = nil
+	end
+end
+
+function iconGrid.paint()
+	local iconInset = panel.iconSize / 38 * panel.scale
+	for index = 1, iconGrid.count do
+		local rect = iconGrid.cells[index]
+		if UiUnit then
+			drawIcon(rect.def, rect, rect.texture, nil, 0.03, rect.factory, nil)
+		else
+			gl.Color(1, 1, 1, 1)
+			gl.Texture(rect.texture)
+			gl.TexRect(rect[1], rect[2], rect[3], rect[4])
+			gl.Texture(false)
+		end
+		if rect.progress then
+			gl.Color(0.05, 0.1, 0.05, 1)
+			gl.Rect(rect[1], rect[2], rect[3], rect[2] + 4 * iconInset)
+			gl.Color(0.3, 0.95, 0.4, 1)
+			gl.Rect(rect[1], rect[2], rect[1] + (rect[3] - rect[1]) * rect.progress, rect[2] + 4 * iconInset)
+		end
+		if rect.label then
+			local width = font:GetTextWidth(rect.label)
+			local size = math.min(panel.fontSize - 1, (panel.iconSize - 6) / math.max(1, width))
+			local labelWidth = (width * size + 4) * panel.scale
+			gl.Color(0.03, 0.04, 0.05, 0.9)
+			gl.Rect(rect[3] - labelWidth, rect[2] + 4 * iconInset, rect[3], rect[2] + size * panel.scale + 7 * iconInset)
+			text(rect.label, rect[3] - 2 * iconInset, rect[2] + 6 * iconInset, size, "or", true)
+		end
+	end
+end
+
+function iconGrid.refresh(bodyTop, renderer, flowHeight)
+	local scale, fontSize = panel.scale, panel.fontSize
+	local iconSize, iconPitch = panel.iconSize * scale, panel.iconPitch * scale
+	local left = panel.left + 8 * scale
+	local splitLeft = panel.left + panel.summaryWidth + 8 * scale
+	local scroll = panel.unitScroll
+	local styleChanged = UiUnit ~= renderer or iconGrid.font ~= font or iconGrid.fontSize ~= fontSize
+		or iconGrid.scale ~= scale or iconGrid.flowHeight ~= flowHeight or iconGrid.iconSize ~= iconSize
+	if not styleChanged and iconGrid.rows == rows and iconGrid.left == left and iconGrid.splitLeft == splitLeft
+		and iconGrid.top == bodyTop and iconGrid.bottom == panel.bodyBottom and iconGrid.offset == panel.offset
+		and iconGrid.scroll == scroll.offset and iconGrid.columns == scroll.columns then return end
+	UiUnit, cornerSize = renderer, 1.2 * panel.iconSize / 38 * scale
+	iconGrid.font, iconGrid.fontSize, iconGrid.scale, iconGrid.flowHeight = font, fontSize, scale, flowHeight
+	iconGrid.iconSize, iconGrid.rows, iconGrid.left, iconGrid.splitLeft = iconSize, rows, left, splitLeft
+	iconGrid.top, iconGrid.bottom, iconGrid.offset = bodyTop, panel.bodyBottom, panel.offset
+	iconGrid.scroll, iconGrid.columns = scroll.offset, scroll.columns
+	local count, changed = 0, styleChanged
+	for _, row in ipairs(rows) do
+		local top = bodyTop - (row.y - panel.offset) * scale
+		if row.kind == "icons" and top - row.height * scale < bodyTop and top > panel.bodyBottom then
+			local first = row.horizontalUnits and scroll.offset + 1 or 1
+			local last = row.horizontalUnits and math.min(#row.cells, first + scroll.columns - 1) or #row.cells
+			local rowLeft = row.onRight and splitLeft or left
+			for index = first, last do
+				count = count + 1
+				local cell = row.cells[index]
+				local rect = iconGrid.cells[count] or {}
+				local x, y = rowLeft + (index - first) * iconPitch, top - scale
+				local label = cell.amount and cell.amount > 0 and number(cell.amount) or nil
+				if rect[1] ~= x or rect[4] ~= y or rect.def ~= cell.def or rect.factory ~= cell.factory
+					or rect.progress ~= cell.progress or rect.label ~= label then changed = true end
+				if rect.def ~= cell.def then rect.texture = "#" .. cell.def end
+				rect[1], rect[2], rect[3], rect[4] = x, y - iconSize, x + iconSize, y
+				rect.def, rect.factory, rect.progress, rect.label = cell.def, cell.factory, cell.progress, label
+				-- A different set of units can have the same count and icon.
+				rect.cell = cell
+				iconGrid.cells[count] = rect
+			end
+		end
+	end
+	for index = iconGrid.count, count + 1, -1 do iconGrid.cells[index] = nil end
+	changed = changed or count ~= iconGrid.count
+	iconGrid.count = count
+	if changed then
+		iconGrid.deleteList()
+		iconGrid.needsList = count > 0 and gl.CreateList and gl.CallList and gl.DeleteList
+	end
+end
+
+function iconGrid.draw(bodyTop, draw)
+	local flow = WG.FlowUI
+	iconGrid.refresh(bodyTop, draw and not (flow and flow.shutdown) and draw.Unit, flow and flow.vsy)
+	if iconGrid.needsList then
+		local ready = true
+		for index = 1, iconGrid.count do
+			if gl.Texture(iconGrid.cells[index].texture) == false then ready = false end
+		end
+		gl.Texture(false)
+		if ready then
+			local list = gl.CreateList(iconGrid.paint)
+			if list and list ~= 0 then iconGrid.list = list end
+			iconGrid.needsList = false
+		end
+	end
+	if iconGrid.list then gl.CallList(iconGrid.list)
+	elseif iconGrid.count > 0 then iconGrid.paint() end
+end
+
+local function playerHitAt(x, y)
+	if panel.hidden or y < panel.bodyBottom then return end
+	for _, hit in ipairs(hits) do
+		if x >= hit[1] and x <= hit[3] and y >= hit[2] and y <= hit[4] then return hit end
+	end
+	for index = 1, iconGrid.count do
+		local hit = iconGrid.cells[index]
+		if x >= hit[1] and x <= hit[3] and y >= hit[2] and y <= hit[4] then return hit end
+	end
+end
+
 local function toolbarText(value, x, y, size, align, neutral)
 	text(value, x, y, size * panel.toolbarScale / panel.scale, align, neutral)
 end
@@ -17360,9 +17616,6 @@ function widget:DrawScreen()
 	if panel.hidden then finishPlayerHits(); drawAdjust(); return end
 	local bodyTop = panel.controlsTop - 4 * scale
 	gl.Scissor(math.floor(panel.left), math.floor(panel.bodyBottom), math.floor(panel.widthPixels), math.max(0, math.floor(bodyTop - panel.bodyBottom)))
-	local iconSize, iconPitch = panel.iconSize * scale, panel.iconPitch * scale
-	local iconInset = panel.iconSize / 38 * scale
-	UiUnit, cornerSize = draw and draw.Unit, 1.2 * iconInset
 	if panel.split then
 		local divider = panel.left + panel.summaryWidth
 		gl.Color(1, 1, 1, 0.18)
@@ -17392,7 +17645,7 @@ function widget:DrawScreen()
 			elseif row.kind == "text" or row.kind == "lab" then
 				local size = math.min(panel.fontSize, (columnWidth / scale - 30) / math.max(1, font:GetTextWidth(row.text)))
 				text(row.text, left, top - (15 + panel.fontSize - 11) * scale, size)
-				if row.factory then addPlayerHit(left, rowBottom, columnRight - 8 * scale, top, nil, row.factory.unit) end
+				if row.factory then addPlayerHit(left, rowBottom, columnRight - 8 * scale, top, row.factory.unit) end
 			elseif row.kind == "energyHeader" or row.kind == "energy" then
 				local header = row.kind == "energyHeader"
 				local y = top - (13 + panel.fontSize - 11) * scale
@@ -17413,7 +17666,7 @@ function widget:DrawScreen()
 				local color = { Spring.GetTeamColor(data.team) }; color[4] = 1
 				local chartRight = columnRight - 18 * scale
 				local tooltip = S.drawArmyGraphic(data, left, top, chartRight, font, panel.fontSize, scale, color)
-				addPlayerHit(left, rowBottom, chartRight, top, nil, nil, tooltip)
+				addPlayerHit(left, rowBottom, chartRight, top, nil, tooltip)
 			elseif row.kind == "focusList" then
 				local size = panel.fontSize - 1
 				local y = top - (size + 3) * scale
@@ -17445,31 +17698,12 @@ function widget:DrawScreen()
 				drawFocusFill(left, barRight, y - 3 * scale, top - scale, row)
 				text(row.name, nameX, y, nameSize, "o", true)
 				text(row.duration, durationRight, y, size, "or", true)
-			elseif row.kind == "icons" then
-				local first = row.horizontalUnits and (panel.unitScroll.offset + 1) or 1
-				local last = row.horizontalUnits and math.min(#row.cells, first + panel.unitScroll.columns - 1) or #row.cells
-				for index = first, last do
-					local cell = row.cells[index]
-					local x = left + (index - first) * iconPitch
-					local rect = addPlayerHit(x, top - scale - iconSize, x + iconSize, top - scale, cell)
-					if UiUnit then drawIcon(cell.def, rect, "#" .. cell.def, nil, 0.03, cell.factory, nil)
-					else gl.Color(1, 1, 1, 1); gl.Texture("#" .. cell.def); gl.TexRect(unpack(rect)); gl.Texture(false) end
-					if cell.progress then
-						gl.Color(0.05, 0.1, 0.05, 1); gl.Rect(rect[1], rect[2], rect[3], rect[2] + 4 * iconInset)
-						gl.Color(0.3, 0.95, 0.4, 1); gl.Rect(rect[1], rect[2], rect[1] + (rect[3] - rect[1]) * cell.progress, rect[2] + 4 * iconInset)
-					end
-					if cell.amount and cell.amount > 0 then
-						local label = number(cell.amount)
-						local size = math.min(panel.fontSize - 1, (panel.iconSize - 6) / math.max(1, font:GetTextWidth(label)))
-						local labelWidth = (font:GetTextWidth(label) * size + 4) * scale
-						gl.Color(0.03, 0.04, 0.05, 0.9); gl.Rect(rect[3] - labelWidth, rect[2] + 4 * iconInset, rect[3], rect[2] + size * scale + 7 * iconInset)
-						text(label, rect[3] - 2 * iconInset, rect[2] + 6 * iconInset, size, "or", true)
-					end
-				end
+
 			end
 		end
 	end
 	finishPlayerHits()
+	iconGrid.draw(bodyTop, draw)
 	gl.Scissor(false)
 	S.drawContentScrollbar(panel.scrollTarget)
 	gl.Color(0.75, 0.77, 0.8, 1)
@@ -17495,15 +17729,14 @@ function widget:GetTooltip(x, y)
 		if panel.nameMode ~= "Full" and x < panel.right - 134 * panel.toolbarScale and panel.name then return panel.name end
 		return "Drag to move player details. Drag either lower corner to resize."
 	end
-	for _, hit in ipairs(hits) do
-		if x >= hit[1] and x <= hit[3] and y >= hit[2] and y <= hit[4] and y >= panel.bodyBottom then
-			if hit.army then return hit.army end
-			if hit.lab then return "Expand/collapse this lab's build options and queue" end
-			local cell = hit.cell
-			return (definitions[cell.def] and definitions[cell.def].name or "Unit")
-				.. (cell.amount and "\n" .. (cell.option and "Queued: " or "Count: ") .. cell.amount or "")
-				.. (cell.progress and string.format("\nBuild progress: %.0f%%", cell.progress * 100) or "")
-		end
+	local hit = playerHitAt(x, y)
+	if hit then
+		if hit.army then return hit.army end
+		if hit.lab then return "Expand/collapse this lab's build options and queue" end
+		local cell = hit.cell
+		return (definitions[cell.def] and definitions[cell.def].name or "Unit")
+			.. (cell.amount and "\n" .. (cell.option and "Queued: " or "Count: ") .. cell.amount or "")
+			.. (cell.progress and string.format("\nBuild progress: %.0f%%", cell.progress * 100) or "")
 	end
 	return "Scroll for labs and unit inventory. % E is each source's share of generated energy."
 end
@@ -17545,15 +17778,11 @@ function widget:MousePress(x, y, button)
 		panel.resize = S.beginCornerResize(x, y, panel.left, panel.bottom, panel.right, panel.scale, width, panel.height)
 	elseif S.pressContentScrollbar(panel.scrollTarget, x, y) then return true
 	else
-		if y < panel.bodyBottom then return true end
-		for _, hit in ipairs(hits) do
-			if x >= hit[1] and x <= hit[3] and y >= hit[2] and y <= hit[4] then
-				if hit.army then return true
-				elseif hit.lab then expanded[hit.lab], dirty = expanded[hit.lab] == false, true
-				elseif hit.cell.units then Spring.SelectUnitArray(hit.cell.units)
-				elseif hit.cell.unit then Spring.SelectUnitArray({ hit.cell.unit }) end
-				break
-			end
+		local hit = playerHitAt(x, y)
+		if hit and not hit.army then
+			if hit.lab then expanded[hit.lab], dirty = expanded[hit.lab] == false, true
+			elseif hit.cell.units then Spring.SelectUnitArray(hit.cell.units)
+			elseif hit.cell.unit then Spring.SelectUnitArray({ hit.cell.unit }) end
 		end
 	end
 	return true
@@ -17611,6 +17840,10 @@ function widget:SetConfigData(config)
 	panel.nameMode = config.nameMode == "Short" and "Short" or config.nameMode == "Color" and "Color" or "Full"
 	if config.gameID and config.gameID == Game.gameID and type(config.apm) == "table" then apm = config.apm end
 	dirty = true
+end
+
+function widget:Shutdown()
+	iconGrid.deleteList()
 end
 
 end
@@ -17711,6 +17944,23 @@ end
 			scale, window.rows, math.max(0, #window.lines - window.rows))
 	end
 
+	function window.paintRows(font, scale)
+		font:Begin()
+		font:SetOutlineColor(0, 0, 0, 1)
+		for row = 1, window.rows do
+			local line = window.lines[window.offset + row]
+			if not line then break end
+			local y = window.contentTop - (row * (fontSize + 3) + 3) * scale
+			if line.part == 1 or row == 1 then
+				font:SetTextColor(0.78, 0.82, 0.86, 1)
+				font:Print(timestamp(line.event.frame), window.left + 7 * scale, y, (fontSize - 1) * scale, "o")
+			end
+			eventColor(line.event)
+			font:Print(line.text, window.left + window.titleWidth * scale, y, (fontSize - 1) * scale, "o")
+		end
+		font:End()
+	end
+
 	function widget:IsAbove(x, y)
 		return layout() and x >= window.left and x <= window.right and y >= math.min(window.bottom, window.contentTop) and y <= window.top
 	end
@@ -17751,21 +18001,12 @@ end
 		end
 		font:Print(BAR.I18N(window.hidden and "ui.scouter.show" or "ui.scouter.hide", { default = window.hidden and "Show" or "Hide" }),
 			window.right - 110 * toolbarScale, window.top - 17 * toolbarScale, S.headerTextSize(toolbarScale, 10) * toolbarScale, "oc")
+		font:End()
 		if not window.hidden then
 			rebuildLines()
-			for row = 1, window.rows do
-				local line = window.lines[window.offset + row]
-				if not line then break end
-				local y = window.contentTop - (row * (fontSize + 3) + 3) * scale
-				if line.part == 1 or row == 1 then
-					font:SetTextColor(0.78, 0.82, 0.86, 1)
-					font:Print(timestamp(line.event.frame), window.left + 7 * scale, y, (fontSize - 1) * scale, "o")
-				end
-				eventColor(line.event)
-				font:Print(line.text, window.left + window.titleWidth * scale, y, (fontSize - 1) * scale, "o")
-			end
+			S.cachedPaint(self.paintCache, "eventRows", window.paintRows, font, scale, window.lines,
+				window.rows, window.offset, window.left, window.contentTop, window.titleWidth, fontSize)
 		end
-		font:End()
 		font:SetTextColor(1, 1, 1, 1)
 		gl.Color(1, 1, 1, 1)
 		if not window.hidden then
@@ -17875,6 +18116,15 @@ S.factories.replay = function(widget)
 			window.body - (29 + math.floor((index - 1) / 5) * 27) * scale
 	end
 
+	function window.paintPresets(button, left, right, body, scale)
+		gl.Color(1, 1, 1, 1)
+		for index = 1, #speeds do
+			local x, y = speedPosition(index)
+			button(x, y, x + 59 * scale, y + 23 * scale)
+		end
+		button(left + 8 * scale, body - 85 * scale, right - 8 * scale, body - 61 * scale)
+	end
+
 	function widget:IsAbove(x, y)
 		return layout() and x >= window.left and x <= window.right and y >= window.bottom and y <= window.top
 	end
@@ -17907,11 +18157,10 @@ S.factories.replay = function(widget)
 			gl.Rect(x - 2 * scale, y - 5 * scale, x + 2 * scale, y + 5 * scale)
 		end
 		if not window.hidden then
-			for index = 1, #speeds do
-				local x, y = speedPosition(index)
-				draw.Button(x, y, x + 59 * scale, y + 23 * scale)
-			end
-			draw.Button(window.left + 8 * scale, window.body - 85 * scale, window.right - 8 * scale, window.body - 61 * scale)
+			local flow = WG.FlowUI
+			S.cachedPaint(self.paintCache, "replayPresets", window.paintPresets, draw.Button,
+				window.left, window.right, window.body, scale,
+				flow.vsx, flow.vsy, flow.buttonPadding, flow.elementCorner, flow.opacity)
 		end
 
 		gl.Color(1, 1, 1, 1)
@@ -19740,11 +19989,13 @@ function S.importLayouts()
 	S.layoutFeedback("layout_imported", "Imported Scouter layouts from")
 end
 
+S.metricIconPaths = {
+	metalIncome = "metal", energyIncome = "energy",
+	armyValue = "weapon", buildPower = "builder", damageDealt = "weaponexplo",
+}
+
 function S.drawMetricIcon(metric, x1, y1, x2, y2)
-	local paths = {
-		metalIncome = "metal", energyIncome = "energy",
-		armyValue = "weapon", buildPower = "builder", damageDealt = "weaponexplo",
-	}
+	local paths = S.metricIconPaths
 	local w, h = x2 - x1, y2 - y1
 	if metric.key == "metalProduced" then
 		gl.Texture(false)
@@ -19938,6 +20189,7 @@ function S.stopComponents()
 				local ok, message = pcall(component.Shutdown, component)
 				if not ok then Spring.Echo("Spectator HUD cleanup: " .. tostring(message)) end
 			end
+			S.deletePaintCache(component.paintCache)
 			S.children[key] = nil
 			if S.clearGlobals[key] then S.clearGlobals[key]() end
 		end
@@ -20108,7 +20360,12 @@ function widget:DrawScreen()
 	if S.phase == "active" then
 		for _, key in ipairs(S.drawOrder) do
 			local child = S.visibleChild(key)
-			if child and child.DrawScreen then child:DrawScreen() end
+			if child and child.DrawScreen then
+				child.paintCache = child.paintCache or {}
+				S.paintOwner, S.paintIndex = child, 1
+				child:DrawScreen()
+				S.paintOwner = nil
+			end
 		end
 	end
 	S.drawControl()

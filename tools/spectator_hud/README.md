@@ -2,6 +2,13 @@
 
 ## Scouter Standalone
 
+### 1.1 — Performance Overhaul
+
+Scouter reuses unchanged roster drawing, Player Details icons and badges,
+visible Chat and Events rows, and shared panel backgrounds. Team Armies batches
+its text and reuses label measurements. Replay preset buttons, roster readouts,
+and the music background also reuse drawing. Late-game FPS validation is pending.
+
 The source for the standalone widget is
 [`standalone/gui_scouter_spectator.lua`](standalone/gui_scouter_spectator.lua).
 Node.js packages it as a single Lua file with no package dependencies. From the

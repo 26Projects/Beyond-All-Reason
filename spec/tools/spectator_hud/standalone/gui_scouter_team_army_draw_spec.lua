@@ -1,0 +1,127 @@
+local path = "tools/spectator_hud/standalone/gui_scouter_spectator.lua"
+
+describe("Scouter Team Armies drawing", function()
+	it("draws the bar labels in a shared batch and reuses measurements on the next frame", function()
+		local file = assert(io.open(path, "rb"))
+		local source = file:read("*a")
+		file:close()
+		local component = assert(source:match("(local armyStyles = .-)S%.factories%.player"))
+		local function noop() end
+		local function one()
+			return 1
+		end
+		local printed, batches, measurements, rectangles = {}, 0, 0, 0
+		local font = {
+			Begin = function()
+				batches = batches + 1
+			end,
+			End = noop,
+			SetTextColor = noop,
+			SetOutlineColor = noop,
+			Print = function(_, value)
+				printed[value] = true
+			end,
+			GetTextWidth = function(_, value)
+				measurements = measurements + 1
+				return #value / 2
+			end,
+		}
+		local sides, bars = {}, {}
+		for index = 1, 3 do
+			local army = { count = 1, value = index * 80 }
+			sides[index] = { ally = index - 1, teamID = index, army = { Land = army, Air = army, Sea = army } }
+			bars[index] = { id = index - 1, teamID = index, values = { metalIncome = index * 80 } }
+		end
+		local env = setmetatable({
+			S = {
+				factories = {},
+				preferences = {},
+				manualFontSizes = {},
+				model = { definitions = noop },
+				playerModel = { armyDomains = { "Land", "Sea", "Air" }, definitions = noop, teamArmies = function()
+					return sides
+				end },
+				bars = {
+					definitions = noop,
+					metrics = { { key = "metalIncome", label = "M/s" } },
+					collect = function()
+						return bars
+					end,
+					balance = function()
+						return 1 / 3, "100%"
+					end,
+				},
+				toolbarScale = one,
+				scaledFontSize = function()
+					return 11
+				end,
+				headerTextSize = function(_, size)
+					return size
+				end,
+				minimapOffset = function()
+					return 0, 0
+				end,
+				recordWindow = noop,
+				drawMetricIcon = noop,
+				drawPanelBackground = noop,
+				drawContentScrollbar = noop,
+				setContentScrollbar = noop,
+				drawCornerGrips = noop,
+			},
+			BAR = { I18N = function(_, options)
+				return options.default
+			end },
+			Game = { gameSpeed = 30, gameID = "test" },
+			UnitDefs = {},
+			Spring = {
+				GetConfigFloat = one,
+				GetGameFrame = one,
+				GetSpectatingState = function()
+					return true, true
+				end,
+				GetViewGeometry = function()
+					return 1600, 900
+				end,
+				GetMouseState = function()
+					return 0, 0
+				end,
+				GetTeamColor = function(id)
+					return id == 1 and 1 or 0, 0, id == 2 and 1 or 0
+				end,
+			},
+			WG = { FlowUI = { Draw = {} }, fonts = { getFont = function()
+				return font
+			end } },
+			gl = { Texture = noop, Color = noop, TexRect = noop, Scissor = noop, Rect = function()
+				rectangles = rectangles + 1
+			end },
+			unpack = unpack or table.unpack,
+		}, { __index = _G })
+		local chunk = loadstring and setfenv(assert(loadstring(component)), env)
+			or assert(load(component, path, "t", env))
+		chunk()
+		local widget = {}
+		env.S.factories.teamArmy(widget)
+		widget:SetConfigData({ gameID = "test", viewMode = "comparison", vertical = false })
+		widget:Initialize()
+		widget:DrawScreen()
+		assert.equals(2, batches)
+		assert.is_true(printed["M/s"] and printed.Land and printed.Sea and printed.Air)
+		assert.is_true(printed["80"] and printed["160"] and printed["100%"])
+		assert.is_true(rectangles > 0)
+
+		local firstMeasurements = measurements
+		batches, printed = 0, {}
+		widget:DrawScreen()
+		assert.equals(2, batches)
+		assert.equals(firstMeasurements, measurements)
+		assert.is_true(printed["80"] and printed.Land)
+
+		widget:SetConfigData({ gameID = "test", viewMode = "stacked", vertical = true, showLabels = false })
+		batches, printed = 0, {}
+		widget:DrawScreen()
+		assert.equals(2, batches)
+		assert.is_nil(printed.Land)
+		assert.is_true(printed["Team comparison bars"])
+	end)
+end)
