@@ -75,9 +75,10 @@ source and the rebuilt download together so the raw GitHub link stays current.
 
 #### 1. Functionality and regression checks
 
-- [ ] **Team Armies interface** — Make the Teams / Players comparison switch
-  easy to find and verify that both modes work in game. Organize the comparison
-  controls and Adjust UI layout in both orientations, including the left/right selectors.
+- [x] **Team Armies interface** — Give Teams and Players dedicated buttons and
+  keep both side selectors and their open lists inside Adjust UI.
+- [ ] Verify the Team Armies comparison controls and drop-down placement in game
+  in both orientations.
 
 
 - [ ] **Catching Up and votes** — Reproduce the disappearing Catching Up
@@ -155,10 +156,10 @@ source and the rebuilt download together so the raw GitHub link stays current.
 
 ### Player Compare
 
-Open **Team Armies → Adjust UI → Compare players** and choose the left and
+Open **Team Armies → Adjust UI → Players** and choose the left and
 right players. Scouter compares their in-game team IDs, so players sharing
 control of a team also share its stats. The comparison includes estimated map
-control and recent army losses. Use **Compare teams** to return to the saved
+control and recent army losses. Use **Teams** to return to the saved
 team pair.
 
 ### Event tracker milestones

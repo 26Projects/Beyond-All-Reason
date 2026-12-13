@@ -7,6 +7,7 @@ function model.definitions(unitDefs, armyDefinitions, classes)
 	local definitions = {}
 	for id, definition in pairs(unitDefs) do
 		local name = (definition.name or ""):lower()
+		local custom = definition.customParams or {}
 		local category
 		if (definition.windGenerator or 0) > 0 or name:match("win$") then category = "Wind"
 		elseif (definition.tidalGenerator or 0) > 0 or name:find("tide", 1, true) then category = "Tidal"
@@ -22,7 +23,7 @@ function model.definitions(unitDefs, armyDefinitions, classes)
 		end
 		definitions[id] = { energy = category, name = definition.translatedHumanName or definition.humanName or definition.name or tostring(id),
 			factory = definition.isFactory and #(definition.buildOptions or {}) > 0, options = definition.buildOptions or {},
-			group = (definition.customParams or {}).unitgroup, decoration = (definition.customParams or {}).decoration,
+			group = custom.unitgroup, decoration = custom.decoration, effigy = custom.iseffigy,
 			armyDomain = domain, armyCost = army and army.cost or 0 }
 	end
 	return definitions
@@ -50,7 +51,7 @@ function model.collect(api, definitions, team)
 		if visible(unit) then
 			local definitionID = api.GetUnitDefID(unit)
 			local definition = definitions[definitionID]
-			if definition and not definition.decoration then
+			if definition and not definition.decoration and not definition.effigy then
 				data.totalUnits = data.totalUnits + 1
 				if definition.armyDomain then
 					local _, _, _, _, progress = api.GetUnitHealth(unit)

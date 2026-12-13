@@ -4148,6 +4148,7 @@ function model.definitions(unitDefs, armyDefinitions, classes)
 	local definitions = {}
 	for id, definition in pairs(unitDefs) do
 		local name = (definition.name or ""):lower()
+		local custom = definition.customParams or {}
 		local category
 		if (definition.windGenerator or 0) > 0 or name:match("win$") then category = "Wind"
 		elseif (definition.tidalGenerator or 0) > 0 or name:find("tide", 1, true) then category = "Tidal"
@@ -4163,7 +4164,7 @@ function model.definitions(unitDefs, armyDefinitions, classes)
 		end
 		definitions[id] = { energy = category, name = definition.translatedHumanName or definition.humanName or definition.name or tostring(id),
 			factory = definition.isFactory and #(definition.buildOptions or {}) > 0, options = definition.buildOptions or {},
-			group = (definition.customParams or {}).unitgroup, decoration = (definition.customParams or {}).decoration,
+			group = custom.unitgroup, decoration = custom.decoration, effigy = custom.iseffigy,
 			armyDomain = domain, armyCost = army and army.cost or 0 }
 	end
 	return definitions
@@ -4191,7 +4192,7 @@ function model.collect(api, definitions, team)
 		if visible(unit) then
 			local definitionID = api.GetUnitDefID(unit)
 			local definition = definitions[definitionID]
-			if definition and not definition.decoration then
+			if definition and not definition.decoration and not definition.effigy then
 				data.totalUnits = data.totalUnits + 1
 				if definition.armyDomain then
 					local _, _, _, _, progress = api.GetUnitHealth(unit)
@@ -4723,6 +4724,25 @@ local function setVertical(enabled)
 	window.teamMenu = nil
 end
 
+local function comparisonBounds()
+	local scale = window.multiTeamScale
+	local top = window.controlsTop
+	return window.left, top, scale, window.toolbarScale
+end
+
+local function comparisonControl(x, y)
+	local left, top, rowScale, scale = comparisonBounds()
+	local column, row = (x - left) / rowScale, (top - y) / scale
+	if row >= 29 and row <= 51 then
+		if column >= 116 and column <= 198 then return "teams" end
+		if column >= 204 and column <= 286 then return "players" end
+		if not window.comparePlayers and column >= 292 and column <= 446 then return "view" end
+	elseif row >= 55 and row <= 77 then
+		if column >= 8 and column <= 224 then return "left" end
+		if column >= 230 and column <= 446 then return "right" end
+	end
+end
+
 local function layout()
 	local width, height = Spring.GetViewGeometry()
 	local minWidth, referenceWidth = paneWidths(window.vertical)
@@ -4751,13 +4771,16 @@ local function layout()
 		for _, side in ipairs(sides) do if side.ally ~= other then window.teamChoices[#window.teamChoices + 1] = side end end
 		window.choiceSides, window.choiceOther = sides, other
 	end
-	window.teamMenuRows = math.min(8, #window.teamChoices)
+	local adjustHeight = 148 * toolbarScale
+	window.teamMenuRows = math.min(8, #window.teamChoices,
+		math.max(1, math.floor((height - adjustHeight) / (18 * toolbarScale))))
 	window.menuOffset = math.max(0, math.min(window.menuOffset or 0, #window.teamChoices - window.teamMenuRows))
 	local visibleHeight = window.hidden and 24 * toolbarScale or window.h
-	local avoidanceHeight = window.adjusting and 126 * toolbarScale or 0
-	if window.teamMenu then avoidanceHeight = (126 + window.teamMenuRows * 18) * toolbarScale end
-	if not shell.place(window, width, height, window.w, window.h, visibleHeight, avoidanceHeight) then return false end
-	window.controlsTop, window.controlsBottom = window.header, window.top - 126 * toolbarScale
+	window.menuHeight = window.teamMenu and window.teamMenuRows * 18 * toolbarScale or 0
+	local avoidanceHeight = window.adjusting and adjustHeight + window.menuHeight or 0
+	local anchorY = math.max(window.y, math.min(height, avoidanceHeight) / height)
+	if not shell.place(window, width, height, window.w, window.h, visibleHeight, avoidanceHeight, nil, nil, anchorY) then return false end
+	window.controlsTop, window.controlsBottom = window.header, window.top - adjustHeight - window.menuHeight
 	shell.adjustBounds(window, fade)
 	local visibleRows = (window.h - 24 * toolbarScale) / window.scale - 8
 	local contentRows = rows * window.rowHeight
@@ -4769,9 +4792,9 @@ local function layout()
 	window.adjustLeft, window.adjustRight = window.right - 76 * toolbarScale, window.right - 2 * toolbarScale
 
 	window.multiTeamScale = math.min(toolbarScale, window.w / 454)
-	window.teamMenuLeft = window.left + (window.teamMenu == "left" and 228 or 342) * window.multiTeamScale
-	window.teamMenuRight = window.left + (window.teamMenu == "left" and 332 or 446) * window.multiTeamScale
-	window.teamMenuTop = window.controlsBottom
+	window.teamMenuLeft = window.left + (window.teamMenu == "left" and 8 or 230) * window.multiTeamScale
+	window.teamMenuRight = window.left + (window.teamMenu == "left" and 224 or 446) * window.multiTeamScale
+	window.teamMenuTop = window.controlsTop - 77 * toolbarScale
 	local scroller = WG.FlowUI.Scroller
 	if scroller and not window.teamScroller then window.teamScroller = scroller.new(function()
 		return #window.teamChoices * 18 * window.toolbarScale, window.menuOffset * 18 * window.toolbarScale, #window.teamChoices - window.teamMenuRows
@@ -4825,35 +4848,30 @@ local function drawAdjust(label, font)
 		label(window.bold and "Bold On" or "Bold Off", window.left + 188 * scale, window.controlsTop - 18 * scale, 10, "oc")
 		label(BAR.I18N(window.showMetrics and "ui.scouter.team_metrics_on" or "ui.scouter.team_metrics_off", { default = window.showMetrics and "Team bars on" or "Team bars off" }), window.left + 320 * scale, window.controlsTop - 18 * scale, 10, "oc")
 		label(BAR.I18N(window.showLabels and "ui.scouter.labels_on" or "ui.scouter.labels_off", { default = window.showLabels and "Labels on" or "Labels off" }), window.left + 250 * scale, window.controlsTop - 18 * scale, 10, "oc")
-		local toggleY = window.controlsTop - 65 * scale
+		local toggleY = window.controlsTop - 91 * scale - window.menuHeight
 		label(BAR.I18N("ui.scouter.team_armies_vertical", { default = "Vertical" }), window.left + 8 * scale, toggleY - 3 * scale, 10)
 		shell.drawOrientationToggle(draw, label, window.left + 94 * scale, toggleY, scale, window.vertical)
 		local a, b = selectedPair()
-		local rowScale = window.multiTeamScale
-		if draw.Button then
-			draw.Button(window.left + 116 * rowScale, window.controlsTop - 51 * scale, window.left + 218 * rowScale, window.controlsTop - 29 * scale)
-			draw.Button(window.left + 228 * rowScale, window.controlsTop - 51 * scale, window.left + 332 * rowScale, window.controlsTop - 29 * scale)
-			draw.Button(window.left + 342 * rowScale, window.controlsTop - 51 * scale, window.left + 446 * rowScale, window.controlsTop - 29 * scale)
+		local leftName, rightName = a and teamName(a) or "", b and teamName(b) or ""
+		local left, top, rowScale = comparisonBounds()
+		local function button(first, last, drop, text, selected)
+			local buttonTop = top - drop * scale
+			if draw.Button then draw.Button(left + first * rowScale, buttonTop - 22 * scale, left + last * rowScale, buttonTop) end
+			local size = math.min(10, (last - first - 12) * rowScale / (scale * math.max(1, font:GetTextWidth(text))))
+			label(selected and "\255\165\245\170" .. text or text,
+				left + (first + last) * rowScale / 2, buttonTop - 15 * scale, size, "oc")
 		end
-		local y = window.controlsTop - 44 * scale
-		local labelSize = 10 * rowScale / scale
 		local multiTeamLabel = BAR.I18N("ui.scouter.multi_team_tool", { default = "Multi Team Tool" })
-		label(multiTeamLabel, window.left + 8 * rowScale, y,
-			math.min(labelSize, 100 * rowScale / (scale * math.max(1, font:GetTextWidth(multiTeamLabel)))))
-		local mode = window.comparePlayers and BAR.I18N("ui.scouter.player_compare", { default = "Player Compare" })
-			or allTeams() and "All teams" or "Compare"
-		label(mode, window.left + 167 * rowScale, y,
-			math.min(labelSize, 96 * rowScale / (scale * math.max(1, font:GetTextWidth(mode)))), "oc")
-		if draw.Button then
-			draw.Button(window.left + 162 * scale, toggleY - 9 * scale, window.left + 316 * scale, toggleY + 9 * scale)
+		label(multiTeamLabel, left + 8 * rowScale, top - 44 * scale,
+			math.min(10, 100 * rowScale / (scale * math.max(1, font:GetTextWidth(multiTeamLabel)))))
+		button(116, 198, 29, BAR.I18N("ui.scouter.comparison_teams", { default = "Teams" }), not window.comparePlayers)
+		button(204, 286, 29, BAR.I18N("ui.scouter.comparison_players", { default = "Players" }), window.comparePlayers)
+		if not window.comparePlayers then
+			button(292, 446, 29, allTeams() and "All teams" or "Compare")
 		end
-		label(window.comparePlayers and BAR.I18N("ui.scouter.team_compare_mode", { default = "Compare teams" })
-			or BAR.I18N("ui.scouter.player_compare_mode", { default = "Compare players" }),
-			window.left + 239 * scale, toggleY - 4 * scale, 10, "oc")
-		local leftName, rightName = "Left: " .. teamName(a), "Right: " .. teamName(b)
-		local labelWidth = 94 * rowScale / scale
-		label(leftName, window.left + 280 * rowScale, y, math.min(labelSize, labelWidth / math.max(1, font:GetTextWidth(leftName))), "oc")
-		label(rightName, window.left + 394 * rowScale, y, math.min(labelSize, labelWidth / math.max(1, font:GetTextWidth(rightName))), "oc")
+		button(8, 224, 55, BAR.I18N("ui.scouter.comparison_left", { name = leftName, default = "Left: " .. leftName }), window.teamMenu == "left")
+		button(230, 446, 55, BAR.I18N("ui.scouter.comparison_right", { name = rightName, default = "Right: " .. rightName }), window.teamMenu == "right")
+
 		drawText.flush()
 		shell.drawSliders(window, "teamArmy", window.controlsBottom + 12 * scale, 4)
 	end
@@ -4883,9 +4901,9 @@ function widget:IsAbove(x, y)
 end
 
 function widget:GetTooltip(x, y)
-	if overTeamMenu(x, y) then return "Choose a team for the comparison. Scroll for more teams." end
+	if overTeamMenu(x, y) then return BAR.I18N("ui.scouter.comparison_picker_hint", { default = "Choose a side for the comparison. Scroll for more options." }) end
 	if overAdjust(x, y) then
-		if y < window.controlsTop - 54 * window.toolbarScale then return BAR.I18N("ui.scouter.team_armies_vertical_hint", { default = "Switch between one column and two columns" }) end
+		if y < window.controlsTop - 79 * window.toolbarScale then return BAR.I18N("ui.scouter.team_armies_vertical_hint", { default = "Switch between one column and two columns" }) end
 		if y < window.controlsTop - 28 * window.toolbarScale then return "All teams: stacked shares. Compare: choose distinct left and right teams for tug-of-war bars." end
 		if x >= window.left + 286 * window.toolbarScale then return BAR.I18N("ui.scouter.team_metrics", { default = "Team comparison bars" }) end
 		if x >= window.left + 218 * window.toolbarScale then return BAR.I18N("ui.scouter.labels_hint", { default = "Show or hide army and metric labels" }) end
@@ -5056,6 +5074,7 @@ function widget:MousePress(x, y, button)
 		return false
 	end
 	if button ~= 1 then return true end
+	local previousMenu, previousMenuHeight = window.teamMenu, window.menuHeight
 	if window.teamMenu then
 		if overTeamMenu(x, y) then
 			local bar = window.teamScroller
@@ -5074,36 +5093,26 @@ function widget:MousePress(x, y, button)
 		window.teamMenu = nil
 	end
 	if overAdjust(x, y) then
-		if y < window.controlsTop - 54 * window.toolbarScale then
-			local scale = window.toolbarScale
-			if x >= window.left + 94 * scale and x <= window.left + 130 * scale
-				and math.abs(y - (window.controlsTop - 65 * scale)) <= 9 * scale then
-				setVertical(not window.vertical)
-				layout()
-			elseif x >= window.left + 162 * scale and x <= window.left + 316 * scale
-				and math.abs(y - (window.controlsTop - 65 * scale)) <= 9 * scale then
-				window.comparePlayers = not window.comparePlayers
+		local scale = window.toolbarScale
+		local control = comparisonControl(x, y)
+		if control == "teams" or control == "players" then
+			local comparePlayers = control == "players"
+			if comparePlayers ~= (window.comparePlayers == true) then
+				window.comparePlayers = comparePlayers
 				window.offset = 0
 				sample()
-				layout()
 			end
-			return true
+		elseif control == "view" then
+			window.viewMode = allTeams() and "comparison" or "stacked"
+		elseif control then
+			if control ~= previousMenu then window.teamMenu, window.menuOffset = control, 0 end
+		elseif x >= window.left + 94 * scale and x <= window.left + 130 * scale
+			and math.abs(y - (window.controlsTop - 91 * scale - previousMenuHeight)) <= 9 * scale then
+			setVertical(not window.vertical)
 		end
-		if y < window.controlsTop - 28 * window.toolbarScale then
-			if x >= window.left + 116 * window.multiTeamScale and x <= window.left + 218 * window.multiTeamScale then
-				if window.comparePlayers then
-					window.comparePlayers = false
-					window.offset = 0
-					sample()
-				else
-					window.viewMode = allTeams() and "comparison" or "stacked"
-				end
-			elseif x >= window.left + 228 * window.multiTeamScale and x <= window.left + 332 * window.multiTeamScale then
-				window.teamMenu, window.menuOffset = "left", 0
-			elseif x >= window.left + 342 * window.multiTeamScale and x <= window.left + 446 * window.multiTeamScale then
-				window.teamMenu, window.menuOffset = "right", 0
-			end
-			layout(); return true
+		if y < window.controlsTop - 28 * scale then
+			layout()
+			return true
 		end
 		if x >= window.left + 286 * window.toolbarScale and x <= window.left + 354 * window.toolbarScale then
 			window.showMetrics = not window.showMetrics

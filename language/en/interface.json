@@ -1987,6 +1987,11 @@
 		"scouter": {
 			"team_armies_vertical": "Vertical",
 			"multi_team_tool": "Multi Team Tool",
+			"comparison_teams": "Teams",
+			"comparison_players": "Players",
+			"comparison_left": "Left: %{name}",
+			"comparison_right": "Right: %{name}",
+			"comparison_picker_hint": "Choose a side for the comparison. Scroll for more options.",
 			"roster_resources": "Resource bars",
 			"roster_values": "Army/Eco/BP",
 			"roster_focus": "Focus",

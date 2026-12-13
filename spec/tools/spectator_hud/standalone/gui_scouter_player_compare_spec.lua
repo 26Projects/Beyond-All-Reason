@@ -52,3 +52,34 @@ describe("Scouter player comparison", function()
 		assert.equals(200, armies[2].army.Land.value)
 	end)
 end)
+
+describe("Scouter Player Details unit grid", function()
+	it("excludes commander effigies and decorations from icons and the total", function()
+		local file = assert(io.open(path, "rb"))
+		local source = file:read("*a")
+		file:close()
+		local code = assert(source:match("(S%.playerModel = .-end%)%(%))"))
+		local env = setmetatable({ S = {} }, { __index = _G })
+		local chunk = loadstring and setfenv(assert(loadstring(code)), env) or assert(load(code, path, "t", env))
+		chunk()
+
+		local model = env.S.playerModel
+		local definitions = model.definitions({
+			{ name = "legcomlvl2", customParams = { effigy = "comeffigylvl1" } },
+			{ name = "comeffigylvl1", customParams = { iseffigy = "1" } },
+			{ name = "decoration", customParams = { decoration = "1" } },
+		})
+		local player = model.collect({
+			GetSpectatingState = function() return true, true end,
+			GetTeamInfo = function() return 1 end,
+			GetMyAllyTeamID = function() return 0 end,
+			GetTeamResources = function() return 0, 0, 0, 0 end,
+			GetTeamUnits = function() return { 1, 2, 3 } end,
+			GetUnitDefID = function(unit) return unit end,
+			GetUnitResources = function() return 0, 0, 0 end,
+		}, definitions, 1)
+		assert.equals(1, player.totalUnits)
+		assert.equals(1, #player.units)
+		assert.equals("legcomlvl2", player.units[1].name)
+	end)
+end)

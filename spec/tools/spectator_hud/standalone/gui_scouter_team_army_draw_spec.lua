@@ -118,6 +118,13 @@ describe("Scouter Team Armies drawing", function()
 		local chunk = loadstring and setfenv(assert(loadstring(code)), env)
 			or assert(load(code, path, "t", env))
 		chunk()
+		local selectionBottom, popupTop
+		env.WG.FlowUI.Draw.Button = function(left, bottom, right, top)
+			if right - left == 216 then
+				if top - bottom == 22 then selectionBottom = bottom end
+				if top - bottom == 18 then popupTop = math.max(popupTop or top, top) end
+			end
+		end
 		local widget = { paintCache = {} }
 		env.S.factories.teamArmy(widget)
 		widget:SetConfigData({ gameID = "test", viewMode = "comparison", vertical = false })
@@ -146,28 +153,41 @@ describe("Scouter Team Armies drawing", function()
 
 		local top, left, _, right = (unpack or table.unpack)(env.WG.scouterTeamArmy.GetPosition())
 		widget:MousePress(right - 39, top - 10, 1)
-		widget:MousePress(left + 280, top - 68, 1)
-		widget:MousePress(left + 250, top - 153, 1)
+		widget:MousePress(left + 100, top - 88, 1)
+		popupTop = nil
+		widget:DrawScreen()
+		assert.equals(selectionBottom, popupTop)
+		widget:MousePress(left + 100, top - 125, 1)
 		local config = widget:GetConfigData()
 		assert.equals("comparison", config.viewMode)
 		assert.equals(2, config.leftAlly)
 		assert.equals(1, config.rightAlly)
-		widget:MousePress(left + 110, top - 89, 1)
+		widget:MousePress(left + 110, top - 115, 1)
 		assert.is_false(widget:GetConfigData().vertical)
 		top, left = (unpack or table.unpack)(env.WG.scouterTeamArmy.GetPosition())
-		widget:MousePress(left + 200, top - 89, 1)
+		widget:MousePress(left + 245, top - 64, 1)
 		assert.is_true(widget:GetConfigData().comparePlayers)
 		assert.equals(1, individualSamples)
 		printed = {}
 		widget:DrawScreen()
-		assert.is_true(printed["Player Compare"] and printed["Left: Player 1"] and printed["Right: Player 2"])
-		widget:MousePress(left + 280, top - 68, 1)
-		widget:MousePress(left + 250, top - 153, 1)
+		assert.is_true(printed["\255\165\245\170Players"] and printed["Left: Player 1"] and printed["Right: Player 2"])
+		widget:MousePress(left + 100, top - 88, 1)
+		popupTop = nil
+		widget:DrawScreen()
+		assert.equals(selectionBottom, popupTop)
+		widget:MousePress(left + 100, top - 125, 1)
 		local playerConfig = widget:GetConfigData()
 		assert.equals(2, playerConfig.leftPlayerTeam)
 		assert.equals(config.leftAlly, playerConfig.leftAlly)
-		widget:MousePress(left + 200, top - 89, 1)
+		widget:MousePress(left + 157, top - 64, 1)
 		assert.is_false(widget:GetConfigData().comparePlayers)
 		assert.equals(config.leftAlly, widget:GetConfigData().leftAlly)
+
+		widget:MousePress(left + 330, top - 88, 1)
+		popupTop = nil
+		widget:DrawScreen()
+		assert.equals(selectionBottom, popupTop)
+		widget:MousePress(left + 330, top - 108, 1)
+		assert.equals(0, widget:GetConfigData().rightAlly)
 	end)
 end)
