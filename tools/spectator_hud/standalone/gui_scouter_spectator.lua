@@ -14,6 +14,22 @@ function widget:GetInfo()
 end
 
 S.drawEpoch = 0
+S.tidalReadoutWidth = 40
+
+function S.mapTidalOutput(api, isLavaMap)
+	if isLavaMap then return end
+	local tidal = api.GetTidal()
+	if not tidal or tidal <= 0 then return end
+	local options = api.GetModOptions()
+	local commands = options.debugcommands or ""
+	if commands:find("invertmap", 1, true) then
+		if commands:find("wet", 1, true) then return tidal end
+		return
+	end
+	local _, _, minimum = api.GetGroundExtremes()
+	-- Match the native top bar's 20-unit minimum water depth for tidal generators.
+	if minimum and minimum - (tonumber(options.map_waterlevel) or 0) <= -20 then return tidal end
+end
 
 function S.recordWindow(component, left, bottom, right, top)
 	local bounds = component.snapBounds
@@ -1196,19 +1212,22 @@ local function layoutHeaderSlots()
 	local readoutLeft = left + 74 * toolbarScale
 	local readoutRight = cameraLeft - 4 * toolbarScale
 	local readoutTop = top - 2 * toolbarScale
-	if vertical or readoutRight - readoutLeft < 460 * toolbarScale then
+	local tidalWidth = S.tidalOutput and S.tidalReadoutWidth or 0
+	local readoutWidth = 460 + tidalWidth
+	if vertical or readoutRight - readoutLeft < readoutWidth * toolbarScale then
 		readoutLeft, readoutRight = left + 4 * toolbarScale, right - 4 * toolbarScale
 		readoutTop = top - (vertical and 27 or 24) * toolbarScale
 	end
-	local readoutScale = math.min(toolbarScale, (readoutRight - readoutLeft) / 460)
+	local readoutScale = math.min(toolbarScale, (readoutRight - readoutLeft) / readoutWidth)
 	local readoutBottom = readoutTop - 20 * readoutScale
-	local indicatorsRight = readoutLeft + 108 * readoutScale
+	local indicatorsRight = readoutLeft + (108 + tidalWidth) * readoutScale
 	local clockLeft = readoutRight - 192 * readoutScale
 	local unitsWidth = 158 * readoutScale
 	local unitsLeft = math.max(indicatorsRight,
 		math.min((left + right - unitsWidth) / 2, clockLeft - unitsWidth))
 	headerSlots.indicators = { readoutTop, readoutLeft, readoutBottom, indicatorsRight, readoutScale,
-		commanderLeft = readoutLeft + 70 * readoutScale }
+		tidalLeft = S.tidalOutput and readoutLeft + 70 * readoutScale,
+		commanderLeft = readoutLeft + (70 + tidalWidth) * readoutScale }
 	headerSlots.unittotals = { readoutTop, unitsLeft, readoutBottom, unitsLeft + unitsWidth, readoutScale }
 	headerSlots.gameinfo = { readoutTop, clockLeft, readoutBottom, readoutRight, readoutScale }
 	local clearTop = top - 2 * scale
@@ -1321,7 +1340,8 @@ local function layoutGeometry(width, height, uiScale, viewLeft, viewBottom, scre
 	local toolbarFactor = S.toolbarScale(1, fontSize, 11, panelWidth, vertical and VERTICAL_TOOLBAR_WIDTH or 300)
 	local extraWidth = not vertical and not windowWidths[layoutKey] and not scrollColumns
 		and math.min(width, 1366) * math.min(1, scaleMultiplier) / math.min(math.max(0.4, uiScale * scaleMultiplier), width / panelWidth) or 0
-	local readoutsNeedRow = vertical or math.max(panelWidth, extraWidth) < 950 * toolbarFactor
+	local readoutBreakpoint = 950 + (S.tidalOutput and S.tidalReadoutWidth or 0)
+	local readoutsNeedRow = vertical or math.max(panelWidth, extraWidth) < readoutBreakpoint * toolbarFactor
 	headerExtra = (not vertical and 4 or 0) + (readoutsNeedRow and (vertical and 28 or 22) * toolbarFactor or 0)
 	controlsHeight = headerExtra + 22 * (toolbarFactor - 1)
 	scale = math.min(math.max(0.4, uiScale * scaleMultiplier),
@@ -15778,16 +15798,20 @@ end
 S.factories.indicators = function(widget)
 local commanderDefs, rect = {}, nil
 local allied, enemy, wind, rotation, elapsed, viewedAlly = 0, 0, 0, 0, 1, nil
+local tidalText
 
 local function layout()
 	local hud = WG.spectatorHUD
 	local slot = hud and hud.GetHeaderSlot and hud.GetHeaderSlot("indicators")
 	if not slot then rect = nil; return end
-	rect = { slot[2], slot[3], slot[4], slot[1], slot[5], commanderLeft = slot.commanderLeft or slot[2] + 70 * slot[5] }
+	rect = { slot[2], slot[3], slot[4], slot[1], slot[5],
+		commanderLeft = slot.commanderLeft or slot[2] + 70 * slot[5], tidalLeft = slot.tidalLeft }
 	return rect
 end
 
 function widget:Initialize()
+	S.tidalOutput = S.mapTidalOutput(Spring, BAR.Lava and BAR.Lava.isLavaMap)
+	tidalText = S.tidalOutput and tostring(S.tidalOutput)
 	for id, definition in pairs(UnitDefs) do
 		local params = definition.customParams or {}
 		if params.iscommander or params.isscavcommander then commanderDefs[#commanderDefs + 1] = id end
@@ -15817,7 +15841,7 @@ end
 function widget:IsAbove(x, y)
 	local area = layout()
 	return area and y >= area[2] and y <= area[4]
-		and ((x >= area[1] and x <= area[1] + 66 * area[5]) or (x >= area.commanderLeft and x <= area[3]))
+		and ((x >= area[1] and x <= area[1] + 66 * area[5]) or (x >= (area.tidalLeft or area.commanderLeft) and x <= area[3]))
 end
 
 function widget:MousePress(x, y)
@@ -15829,6 +15853,9 @@ function widget:GetTooltip(x, y)
 	if not area or not self:IsAbove(x, y) then return "" end
 	if x < area[1] + 66 * area[5] then
 		return string.format("Wind: %.1f\nMinimum: %.1f   Maximum: %.1f", wind, Game.windMin or 0, Game.windMax or 0)
+	end
+	if area.tidalLeft and x < area.commanderLeft then
+		return BAR.I18N("ui.topbar.tidalspeedTooltip", { default = "Tidal (water) speed on this map (always constant)" })
 	end
 	return "Commanders\nGreen: " .. allied .. " on the viewed team\nRed: " .. enemy .. " on opposing teams"
 end
@@ -15846,6 +15873,10 @@ function widget:DrawScreen()
 	gl.Texture(":n:LuaUI/Images/wind-blades.png")
 	gl.TexRect(-11 * scale, -11 * scale, 11 * scale, 11 * scale)
 	gl.PopMatrix()
+	if area.tidalLeft then
+		gl.Texture(":n:LuaUI/Images/tidal-waves.png")
+		gl.TexRect(area.tidalLeft, mid - 7 * scale, area.tidalLeft + 14 * scale, mid + 7 * scale)
+	end
 	gl.Texture(":n:Icons/corcom.png")
 	gl.TexRect(area.commanderLeft + 2 * scale, mid - 9 * scale, area.commanderLeft + 20 * scale, mid + 9 * scale)
 	gl.Texture(false)
@@ -15856,6 +15887,9 @@ function widget:DrawScreen()
 	font:Print(string.format("%.1f", wind), x + 40 * scale, mid - 4 * scale, 13 * scale, "oc")
 	font:Print(tostring(Game.windMin or 0), x + 64 * scale, t - 9 * scale, 8 * scale, "or")
 	font:Print(tostring(Game.windMax or 0), x + 64 * scale, b + 3 * scale, 8 * scale, "or")
+	if area.tidalLeft then
+		font:Print(tidalText, area.tidalLeft + 27 * scale, mid - 4 * scale, 12 * scale, "oc")
+	end
 	font:Print("\255\90\255\90" .. allied, area.commanderLeft + 24 * scale, mid + scale, 9 * scale, "o")
 	font:Print("\255\255\100\100" .. enemy, area.commanderLeft + 24 * scale, b + 2 * scale, 9 * scale, "o")
 	font:End()
