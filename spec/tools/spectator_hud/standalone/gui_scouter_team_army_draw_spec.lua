@@ -119,6 +119,15 @@ describe("Scouter Team Armies drawing", function()
 			or assert(load(code, path, "t", env))
 		chunk()
 		local selectionBottom, popupTop
+		local sideColors = {}
+		local red, green, blue
+		env.gl.Color = function(r, g, b) red, green, blue = r, g, b end
+		env.gl.Rect = function(left, bottom, right, top)
+			rectangles = rectangles + 1
+			if right - left == 9 and top - bottom == 9 then
+				sideColors[red .. ":" .. green .. ":" .. blue] = true
+			end
+		end
 		env.WG.FlowUI.Draw.Button = function(left, bottom, right, top)
 			if right - left == 216 then
 				if top - bottom == 22 then selectionBottom = bottom end
@@ -157,6 +166,7 @@ describe("Scouter Team Armies drawing", function()
 		popupTop = nil
 		widget:DrawScreen()
 		assert.equals(selectionBottom, popupTop)
+		assert.is_true(sideColors["1:0:0"] and sideColors["0:0:1"])
 		widget:MousePress(left + 100, top - 125, 1)
 		local config = widget:GetConfigData()
 		assert.equals("comparison", config.viewMode)

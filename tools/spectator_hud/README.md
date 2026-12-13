@@ -126,6 +126,9 @@ source and the rebuilt download together so the raw GitHub link stays current.
 
 #### 3. Cleanup and follow-ups
 
+- [ ] **Compare individual players across teams** — Let each side pick a
+  player within a specific team in multi-team matches such as 4v4v4v4.
+  Show team affiliation and distinguish player stats from shared team stats.
 - [ ] **Team Armies horizontal wrapping** — Let team entries wrap in horizontal
   mode. Verify in game with many teams, narrow and wide windows, and resizing.
 

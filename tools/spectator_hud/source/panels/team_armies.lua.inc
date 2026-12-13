@@ -400,6 +400,15 @@ local function overAdjust(x, y)
 	return window.adjusting and x >= window.left and x <= window.right and y >= window.controlsBottom and y <= window.controlsTop
 end
 
+local function drawSideColor(side, left, centerY, size)
+	if not side then return end
+	local red, green, blue = Spring.GetTeamColor(side.teamID)
+	if not red then return end
+	gl.Color(red, green, blue, 1)
+	gl.Rect(left, centerY - size / 2, left + size, centerY + size / 2)
+	gl.Color(1, 1, 1, 1)
+end
+
 local function drawAdjust(label, font)
 	local scale, draw = window.toolbarScale, WG.FlowUI.Draw
 	if window.adjusting then
@@ -423,7 +432,7 @@ local function drawAdjust(label, font)
 		local function button(first, last, drop, text, selected)
 			local buttonTop = top - drop * scale
 			if draw.Button then draw.Button(left + first * rowScale, buttonTop - 22 * scale, left + last * rowScale, buttonTop) end
-			local size = math.min(10, (last - first - 12) * rowScale / (scale * math.max(1, font:GetTextWidth(text))))
+			local size = math.min(10, (last - first - (drop == 55 and 40 or 12)) * rowScale / (scale * math.max(1, font:GetTextWidth(text))))
 			label(selected and "\255\165\245\170" .. text or text,
 				left + (first + last) * rowScale / 2, buttonTop - 15 * scale, size, "oc")
 		end
@@ -438,6 +447,9 @@ local function drawAdjust(label, font)
 		button(8, 224, 55, BAR.I18N("ui.scouter.comparison_left", { name = leftName, default = "Left: " .. leftName }), window.teamMenu == "left")
 		button(230, 446, 55, BAR.I18N("ui.scouter.comparison_right", { name = rightName, default = "Right: " .. rightName }), window.teamMenu == "right")
 
+		drawSideColor(a, left + 14 * rowScale, top - 66 * scale, 9 * rowScale)
+		drawSideColor(b, left + 236 * rowScale, top - 66 * scale, 9 * rowScale)
+
 		drawText.flush()
 		shell.drawSliders(window, "teamArmy", window.controlsBottom + 12 * scale, 4)
 	end
@@ -449,10 +461,11 @@ local function drawAdjust(label, font)
 			local side = window.teamChoices[window.menuOffset + row]
 			local top = window.teamMenuTop - (row - 1) * 18 * scale
 			if draw.Button then draw.Button(window.teamMenuLeft, top - 18 * scale, window.teamMenuRight, top) end
+			drawSideColor(side, window.teamMenuLeft + 6 * scale, top - 9 * scale, 9 * scale)
 			local name = teamName(side)
-			local nameSize = math.min(10, (window.teamMenuRight - window.teamMenuLeft - 17 * scale)
+			local nameSize = math.min(10, (window.teamMenuRight - window.teamMenuLeft - 32 * scale)
 				/ (scale * math.max(1, font:GetTextWidth(name))))
-			label(name, window.teamMenuLeft + 6 * scale, top - 13 * scale, nameSize)
+			label(name, window.teamMenuLeft + 20 * scale, top - 13 * scale, nameSize)
 		end
 		drawText.flush()
 		if window.teamScroller then window.teamScroller:draw(false) end
