@@ -92,6 +92,9 @@ source and the rebuilt download together so the raw GitHub link stays current.
 - [ ] **Music** — Check that playback information updates.
 - [ ] **Replay Controls** — Change speed, pause, and resume.
 - [ ] **Team Resign / Votes and Catch-up** — Check when those windows are visible.
+- [ ] **Catching Up disappears** — Investigate why the progress window can
+  disappear while the game is still catching up. Check whether it stays
+  visible until catch-up finishes and whether it returns when Scouter is toggled.
 - [ ] **Shared window behavior** — On a changed panel, check that it initially
   clears the minimap. Then test drag, resize, and font controls where supported.
 
