@@ -763,6 +763,7 @@ local rowLayout = { height = 20, headerHeight = 41, baseline = 57, headerBaselin
 rowLayout.showResources, rowLayout.showValues, rowLayout.showFocus = true, true, true
 rowLayout.adjustHeight = 188
 rowLayout.actionHits = {}
+rowLayout.paintDirty = true
 rowLayout.display, rowLayout.missingCenters = {}, {}
 rowLayout.removalOrder = { "nameMode", "resources", "flag", "skill", "rank", "ping", "focus" }
 rowLayout.nameModes = { vertical = "Full", horizontal = "Full" }
@@ -869,6 +870,7 @@ local function playerIdentity(name, country, rank, options, active, ping)
 end
 
 local function roster()
+	rowLayout.paintDirty = true
 	local activeAllies, allies, allyCount = {}, {}, 0
 	for _, teamID in ipairs(Spring.GetTeamList()) do
 		local _, leader, dead, ai, _, ally = Spring.GetTeamInfo(teamID, false)
@@ -951,6 +953,7 @@ local function observe(unitID, baseline, reason)
 	if not health or not progress then return false end
 	local old = state.units[unitID]
 	local watchedConstruction = old and old.visible and old.team == teamID and old.def == defID and old.progress < 1
+	if not state.teams[teamID].lastSeen then rowLayout.paintDirty = true end
 	local lab, started = model.observe(state, unitID, defID, teamID, progress, Spring.GetGameFrame(), baseline)
 	if started and not baseline then notify(teamID, started, reason == "created" and "started" or "construction") end
 	if lab and not baseline then notify(teamID, lab, (reason == "finished" or watchedConstruction) and "online" or "spotted") end
@@ -1065,6 +1068,7 @@ function widget:GetFocusTime(teamID)
 end
 
 function widget:Shutdown()
+	if rowLayout.paintList then gl.DeleteList(rowLayout.paintList) end
 	if WG.spectatorHUD == headerAPI then WG.spectatorHUD = nil end
 end
 
@@ -1151,6 +1155,7 @@ function widget:UnitTaken(unitID)
 end
 
 function widget:GameOver()
+	rowLayout.paintDirty = true
 	model.sample(state, Spring.GetGameFrame(), fullTeam)
 	ended = true
 end
@@ -1451,6 +1456,7 @@ layout = function()
 		or cache.minimapRevision ~= S.minimap.revision or cache.fontMultiplier ~= S.fontMultiplier
 		or cache.manualFontSize ~= S.manualFontSizes.core
 	then
+		rowLayout.paintDirty = true
 		local placed, panelPixels, panelHeight = layoutGeometry(width, height, uiScale)
 		if not placed and not S.minimap.maximized then
 			local x, y, w, h = S.minimapFreeViewport(width, height, panelPixels, panelHeight)
@@ -1661,8 +1667,16 @@ local function drawPlayerIdentity(team, x, y)
 		color(identity.skillColor)
 		printText(identity.skill, x + options.skillX * iconScale, y, 10)
 	end
-	local mx, my = rowLayout.mouseX, rowLayout.mouseY
-	if WG.tooltip and inPlayerArea(mx) and mx >= x and mx <= x + playerIconWidth * scale and my >= y - 4 * iconScale and my <= y + 13 * iconScale then
+end
+
+function rowLayout.identityTooltip(team, x, y, mx, my)
+	local identity = team.identity
+	if playerIconWidth == 0 or not identity then return end
+	x = x + 8 * scale
+	local iconScale = scale * rowLayout.identityScale
+	local options = rowLayout.display
+	local rank = tonumber(identity.rank)
+	if mx >= x and mx <= x + playerIconWidth * scale and my >= y - 4 * iconScale and my <= y + 13 * iconScale then
 		local offset = (mx - x) / iconScale
 		local description
 		if options.ping and offset < 13 then
@@ -1705,8 +1719,13 @@ local function drawPlayerResources(team, x, y)
 		color(0.7, 0.72, 0.75, 1)
 		printText("?", x + barWidth / 2, y, 9, "oc")
 	end
-	local mx, my = rowLayout.mouseX, rowLayout.mouseY
-	if WG.tooltip and inPlayerArea(mx) and mx >= x and mx <= x + barWidth and my >= y - 2 * barScale and my <= y + 11 * barScale then
+end
+
+function rowLayout.resourceTooltip(team, x, y, mx, my)
+	x = x + columns.storage * scale
+	local barScale, barWidth = rowLayout.resourceScale * scale, rowLayout.resourceWidth * scale
+	local resources = team.resources
+	if mx >= x and mx <= x + barWidth and my >= y - 2 * barScale and my <= y + 11 * barScale then
 		local message = resources and ("Metal: " .. compact(resources.metal) .. " / " .. compact(resources.metalStorage)
 			.. "\nEnergy: " .. compact(resources.energy) .. " / " .. compact(resources.energyStorage)) or "Current stores unavailable"
 		WG.tooltip.ShowTooltip("scouter_player_resources", team.name .. "\n" .. message)
@@ -1722,6 +1741,167 @@ local function dragHorizontalBar(x)
 	local bar = rowLayout.scroll
 	local travel = bar.right - bar.left - bar.thumbWidth
 	if travel > 0 then bar.offset = math.max(0, math.min(bar.maximum, (x - bar.grab - bar.left) / travel * bar.maximum)) end
+end
+
+function rowLayout.drawRoster()
+	for column in ipairs(groups) do
+		if column > 1 or not vertical then
+			local x = groupLeft(column)
+			color(0.7, 0.7, 0.7, 0.4)
+			gl.Rect(x - 0.5 * scale, bottom + 4 * scale,
+				x + 0.5 * scale, top - (26 + controlsHeight) * scale)
+		end
+		color(0.95, 0.95, 0.95, 1)
+		for _, header in ipairs(headers) do
+			if (header[2] == "focus" and rowLayout.display.focus) or (header[2] ~= "focus" and rowLayout.showValues) then
+				printText(header[1], groupLeft(column) + columns[header[2]] * scale,
+					top - (rowLayout.headerBaseline + controlsHeight) * scale, 10, header[3])
+			end
+		end
+	end
+	for column = 1, #groups do rowLayout.missingCenters[column] = nil end
+	for _, position in ipairs(rowPositions) do
+		local teamID = position.teamID
+		local team = state.teams[teamID]
+		local x = groupLeft(position.column)
+		local y = top - (rowLayout.baseline + controlsHeight + position.offset) * scale
+		if position.separator then
+			color(0.7, 0.7, 0.7, 0.4)
+			gl.Rect(x + 5 * scale, y + (rowLayout.height - 4) * scale, x + (groupWidth - 5) * scale, y + (rowLayout.height - 3) * scale)
+		end
+		if team.missing then
+			color(0.65, 0.67, 0.7, 1)
+			for index, center in ipairs(missingRowCenters(position.column)) do
+				if index == 1 or (index == 2 and rowLayout.display.resources) or (index == 6 and rowLayout.display.focus)
+					or (index > 2 and index < 6 and rowLayout.showValues) then
+					printText("—", x + center * scale, y, 12, "oc")
+				end
+			end
+		else
+			drawPlayerIdentity(team, x, y)
+			color(Spring.GetTeamColor(teamID))
+			printText(playerName(team), x + columns.player * scale, y, 11)
+			if rowLayout.display.resources then drawPlayerResources(team, x, y) end
+			if rowLayout.showValues then
+				local prefix = team.estimated and "~" or ""
+				color(0.95, 0.95, 0.95, 1)
+				printText(team.lastSeen and prefix .. compact(team.army) or "?", x + columns.army * scale, y, 10, "or")
+				printText(team.lastSeen and prefix .. compact(team.eco) or "?", x + columns.eco * scale, y, 10, "or")
+				printText(team.lastSeen and prefix .. compact(team.buildPower) or "?", x + columns.bp * scale, y, 10, "or")
+			end
+			if rowLayout.display.focus then
+				color(focusColors[team.focus] or unknownFocusColor)
+				printText(team.focus, x + columns.focus * scale, y, 10)
+			end
+		end
+	end
+end
+
+function rowLayout.rosterPaintValues()
+	local display = rowLayout.display
+	local values = {}
+	local function add(...)
+		for index = 1, select("#", ...) do
+			local value = select(index, ...)
+			if value == nil then value = false end
+			values[#values + 1] = value
+		end
+	end
+	add(left, bottom, right, top, scale, controlsHeight, groupWidth, #groups, vertical,
+		fontSize, rowLayout.baseline, rowLayout.headerBaseline, rowLayout.height, rowLayout.scroll.offset,
+		rowLayout.identityScale, rowLayout.resourceWidth, rowLayout.resourceScale, display.nameMode,
+		display.resources, display.focus, rowLayout.showValues, display.flag, display.rank, display.ping, display.skill)
+	add(columns.player, columns.storage, columns.army, columns.eco, columns.bp, columns.focus,
+		playerIconWidth, display.flagX, display.rankX, display.skillX)
+	for _, position in ipairs(rowPositions) do
+		local team = state.teams[position.teamID]
+		add(position.teamID, position.column, position.offset, position.separator, team.missing)
+		if not team.missing then
+			add(playerName(team))
+			add(Spring.GetTeamColor(position.teamID))
+			local identity = team.identity
+			add(identity ~= nil)
+			if identity then
+				if display.flag then add(identity.flag) end
+				if display.rank then add(identity.rank) end
+				if display.ping then add(unpack(identity.connectionColor)) end
+				if display.skill then add(identity.skill); add(unpack(identity.skillColor)) end
+			end
+			if display.resources then
+				local resources = team.resources
+				add(resources ~= nil)
+				if resources then
+					add(resources.metalStorage > 0 and resources.metal / resources.metalStorage or 0,
+						resources.energyStorage > 0 and resources.energy / resources.energyStorage or 0)
+				end
+			end
+			if rowLayout.showValues then
+				local prefix = team.estimated and "~" or ""
+				add(team.lastSeen and prefix .. compact(team.army) or "?",
+					team.lastSeen and prefix .. compact(team.eco) or "?",
+					team.lastSeen and prefix .. compact(team.buildPower) or "?")
+			end
+			if display.focus then add(team.focus) end
+		end
+	end
+	return values
+end
+
+function rowLayout.drawCachedRoster()
+	if rowLayout.paintDirty then
+		rowLayout.paintDirty = false
+		local values, previous = rowLayout.rosterPaintValues(), rowLayout.paintValues
+		local changed = not previous or #values ~= #previous or rowLayout.paintFont ~= font
+		if not changed then
+			for index, value in ipairs(values) do
+				if value ~= previous[index] then changed = true; break end
+			end
+		end
+		if changed then
+			if rowLayout.paintList then gl.DeleteList(rowLayout.paintList) end
+			rowLayout.paintList = gl.CreateList and gl.CreateList(rowLayout.drawRoster) or nil
+			rowLayout.paintValues, rowLayout.paintFont = values, font
+		end
+	end
+	if rowLayout.paintList then gl.CallList(rowLayout.paintList) else rowLayout.drawRoster() end
+end
+
+function rowLayout.drawRosterOverlays()
+	local watchedPlayer, watchedTeam
+	if Spring.GetSpectatingState() then
+		watchedPlayer = WG.lockcamera and WG.lockcamera.GetPlayerID and WG.lockcamera.GetPlayerID()
+		if not watchedPlayer then
+			local getTeam = Spring.GetLocalTeamID or Spring.GetMyTeamID
+			watchedTeam = getTeam and getTeam()
+		end
+	end
+	local mx, my = Spring.GetMouseState()
+	local showTooltip = WG.tooltip and inPlayerArea(mx) and my >= bottom and my <= rowLayout.toolbarBottom
+	if not showTooltip and watchedPlayer == nil and watchedTeam == nil then return end
+	for _, position in ipairs(rowPositions) do
+		local teamID = position.teamID
+		local team = state.teams[teamID]
+		if not team.missing then
+			local x = groupLeft(position.column)
+			local y = top - (rowLayout.baseline + controlsHeight + position.offset) * scale
+			if (watchedPlayer and watchedPlayer == team.playerID) or (not watchedPlayer and watchedTeam == teamID) then
+				local measured = measureText(playerName(team))
+				local nameLeft = x + (columns.player - 3) * scale
+				local nameRight = x + math.min(columns.storage - 2, columns.player + measured * fontSize + 3) * scale
+				color(1, 1, 1, 0.75)
+				gl.Rect(nameLeft, y - 3 * scale, nameRight, y - 2 * scale)
+				color(1, 1, 1, 1)
+				gl.Texture(":lc:LuaUI/Images/advplayerslist/camera.dds")
+				gl.TexRect(x + (groupWidth - 16) * scale, y - 2 * scale,
+					x + (groupWidth - 4) * scale, y + 10 * scale)
+				gl.Texture(false)
+			end
+			if showTooltip then
+				rowLayout.identityTooltip(team, x, y, mx, my)
+				if rowLayout.display.resources then rowLayout.resourceTooltip(team, x, y, mx, my) end
+			end
+		end
+	end
 end
 
 function widget:DrawScreen()
@@ -1759,79 +1939,8 @@ function widget:DrawScreen()
 			gl.Scissor(math.floor(left), math.floor(bottom + 18 * scale), math.floor(right - left),
 				math.max(0, math.floor(top - (22 + controlsHeight) * scale - bottom - 18 * scale)))
 		end
-		for column in ipairs(groups) do
-			if column > 1 or not vertical then
-				local x = groupLeft(column)
-				color(0.7, 0.7, 0.7, 0.4)
-				gl.Rect(x - 0.5 * scale, bottom + 4 * scale,
-					x + 0.5 * scale, top - (26 + controlsHeight) * scale)
-			end
-			color(0.95, 0.95, 0.95, 1)
-			for _, header in ipairs(headers) do
-				if (header[2] == "focus" and rowLayout.display.focus) or (header[2] ~= "focus" and rowLayout.showValues) then
-					printText(header[1], groupLeft(column) + columns[header[2]] * scale,
-						top - (rowLayout.headerBaseline + controlsHeight) * scale, 10, header[3])
-				end
-			end
-		end
-		local watchedPlayer, watchedTeam
-		if Spring.GetSpectatingState() then
-			watchedPlayer = WG.lockcamera and WG.lockcamera.GetPlayerID and WG.lockcamera.GetPlayerID()
-			if not watchedPlayer then
-				local getTeam = Spring.GetLocalTeamID or Spring.GetMyTeamID
-				watchedTeam = getTeam and getTeam()
-			end
-		end
-		rowLayout.mouseX, rowLayout.mouseY = Spring.GetMouseState()
-		for column = 1, #groups do rowLayout.missingCenters[column] = nil end
-		for _, position in ipairs(rowPositions) do
-			local teamID = position.teamID
-			local team = state.teams[teamID]
-			local x = groupLeft(position.column)
-			local y = top - (rowLayout.baseline + controlsHeight + position.offset) * scale
-			if position.separator then
-				color(0.7, 0.7, 0.7, 0.4)
-				gl.Rect(x + 5 * scale, y + (rowLayout.height - 4) * scale, x + (groupWidth - 5) * scale, y + (rowLayout.height - 3) * scale)
-			end
-			if team.missing then
-				color(0.65, 0.67, 0.7, 1)
-				for index, center in ipairs(missingRowCenters(position.column)) do
-					if index == 1 or (index == 2 and rowLayout.display.resources) or (index == 6 and rowLayout.display.focus)
-						or (index > 2 and index < 6 and rowLayout.showValues) then
-						printText("—", x + center * scale, y, 12, "oc")
-					end
-				end
-			else
-				drawPlayerIdentity(team, x, y)
-				if (watchedPlayer and watchedPlayer == team.playerID) or (not watchedPlayer and watchedTeam == teamID) then
-					local name = playerName(team)
-					local measured = font and font:GetTextWidth(name) or gl.GetTextWidth(name)
-					local nameLeft = x + (columns.player - 3) * scale
-					local nameRight = x + math.min(columns.storage - 2, columns.player + measured * fontSize + 3) * scale
-					color(1, 1, 1, 0.75)
-					gl.Rect(nameLeft, y - 3 * scale, nameRight, y - 2 * scale)
-					color(1, 1, 1, 1)
-					gl.Texture(":lc:LuaUI/Images/advplayerslist/camera.dds")
-					gl.TexRect(x + (groupWidth - 16) * scale, y - 2 * scale,
-						x + (groupWidth - 4) * scale, y + 10 * scale)
-					gl.Texture(false)
-				end
-				color(Spring.GetTeamColor(teamID))
-				printText(playerName(team), x + columns.player * scale, y, 11)
-				if rowLayout.display.resources then drawPlayerResources(team, x, y) end
-				if rowLayout.showValues then
-					local prefix = team.estimated and "~" or ""
-					color(0.95, 0.95, 0.95, 1)
-					printText(team.lastSeen and prefix .. compact(team.army) or "?", x + columns.army * scale, y, 10, "or")
-					printText(team.lastSeen and prefix .. compact(team.eco) or "?", x + columns.eco * scale, y, 10, "or")
-					printText(team.lastSeen and prefix .. compact(team.buildPower) or "?", x + columns.bp * scale, y, 10, "or")
-				end
-				if rowLayout.display.focus then
-					color(focusColors[team.focus] or unknownFocusColor)
-					printText(team.focus, x + columns.focus * scale, y, 10)
-				end
-			end
-		end
+		rowLayout.drawCachedRoster()
+		rowLayout.drawRosterOverlays()
 
 		if rowLayout.scroll.maximum > 0 then gl.Scissor(false) end
 		if rowLayout.pager then S.drawContentScrollbar(rowLayout.pager) end
