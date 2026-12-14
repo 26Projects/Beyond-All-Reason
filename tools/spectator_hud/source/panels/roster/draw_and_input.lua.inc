@@ -219,11 +219,11 @@ function widget:DrawScreen()
 			if not rowLayout.windowControls then
 				drawOpacitySlider()
 				drawLayoutButton(BAR.I18N("ui.scouter.reset_layout", { default = "Reset Layout" }),
-					transparencyY, rowLayout.layoutButtonLeft, rowLayout.resetButtonRight)
+					rowLayout.toolbarBottom - 14 * toolbarScale, rowLayout.layoutButtonLeft, rowLayout.resetButtonRight)
 				local saved = S.layoutDefaultSavedUntil and os.clock() < S.layoutDefaultSavedUntil
 				local saveLabel = saved and BAR.I18N("ui.scouter.layout_default_saved", { default = "Saved" })
 					or BAR.I18N("ui.scouter.save_layout_default", { default = "Save as Default" })
-				drawLayoutButton(saveLabel, transparencyY, rowLayout.saveButtonLeft, rowLayout.layoutButtonRight)
+				drawLayoutButton(saveLabel, rowLayout.toolbarBottom - 14 * toolbarScale, rowLayout.saveButtonLeft, rowLayout.layoutButtonRight)
 				drawToggle("Vertical", vertical, verticalY, 1)
 				local nameLabel = BAR.I18N("ui.scouter.player_names_" .. rowLayout.nameMode:lower(), { default = "Names: " .. rowLayout.nameMode })
 				drawLayoutButton(nameLabel, verticalY, rowLayout.layoutButtonLeft, rowLayout.layoutButtonRight)
@@ -237,7 +237,7 @@ function widget:DrawScreen()
 				drawToggle(BAR.I18N("ui.scouter.roster_flag", { default = "Flag" }), rowLayout.identity.flag, identityY, 2)
 				drawToggle(BAR.I18N("ui.scouter.roster_rank", { default = "Chevron" }), rowLayout.identity.rank, identityY - 22 * toolbarScale, 1)
 				drawToggle(BAR.I18N("ui.scouter.roster_skill", { default = "OpenSkill" }), rowLayout.identity.skill, identityY - 22 * toolbarScale, 2)
-				S.drawFontSlider("core", left, rowLayout.toolbarBottom - 152 * toolbarScale, toolbarScale, fontSize)
+				S.drawFontSlider("core", left, rowLayout.toolbarBottom - 174 * toolbarScale, toolbarScale, fontSize)
 			end
 
 		end
@@ -268,7 +268,7 @@ function widget:GetTooltip(x, y)
 	if adjusting and math.abs(y - verticalY) <= 9 * toolbarScale and x >= rowLayout.layoutButtonLeft and x <= rowLayout.layoutButtonRight then
 		return BAR.I18N("ui.scouter.player_names_hint", { default = "Cycle between full names, short names, and team-color squares." })
 	end
-	if adjusting and math.abs(y - transparencyY) <= 9 * toolbarScale then
+	if adjusting and math.abs(y - (rowLayout.toolbarBottom - 14 * toolbarScale)) <= 9 * toolbarScale then
 		if x >= rowLayout.layoutButtonLeft and x <= rowLayout.resetButtonRight then
 			return BAR.I18N("ui.scouter.reset_layout_hint", { default = "Restore the default layout for this resolution." })
 		elseif x >= rowLayout.saveButtonLeft and x <= rowLayout.layoutButtonRight then
@@ -360,9 +360,9 @@ local function handlePanelControls(x, y)
 	elseif toggleHit(x, y, boldY - 66 * toolbarScale, 2) then
 		rowLayout.identity.skill = not rowLayout.identity.skill
 		layoutCache.width = nil
-	elseif adjusting and math.abs(y - transparencyY) <= 9 * toolbarScale and x >= rowLayout.layoutButtonLeft and x <= rowLayout.resetButtonRight then
+	elseif adjusting and math.abs(y - (rowLayout.toolbarBottom - 14 * toolbarScale)) <= 9 * toolbarScale and x >= rowLayout.layoutButtonLeft and x <= rowLayout.resetButtonRight then
 		S.resetResolutionLayout()
-	elseif adjusting and math.abs(y - transparencyY) <= 9 * toolbarScale and x >= rowLayout.saveButtonLeft and x <= rowLayout.layoutButtonRight then
+	elseif adjusting and math.abs(y - (rowLayout.toolbarBottom - 14 * toolbarScale)) <= 9 * toolbarScale and x >= rowLayout.saveButtonLeft and x <= rowLayout.layoutButtonRight then
 		S.saveDefaultLayout()
 	elseif overOpacitySlider(x, y) then
 		transparencyDragging = true

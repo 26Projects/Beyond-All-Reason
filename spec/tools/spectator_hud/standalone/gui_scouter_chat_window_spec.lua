@@ -8,10 +8,13 @@ describe("Scouter Chat window", function()
 		local helpers = assert(source:match("(S%.drawEpoch = 0.-)S%.model ="))
 		local chat = assert(source:match("(S%.factories%.chat = .-return widget%s+end)"))
 		local function noop() end
-		local printed, messages = {}, {}
+		local printed, messages, opacityX = {}, {}, nil
 		local font = {
 			Begin = noop, End = noop, SetTextColor = noop, SetOutlineColor = noop,
-			Print = function(_, value) printed[value] = true end,
+			Print = function(_, value, x)
+				printed[value] = true
+				if value == "Opacity" then opacityX = x end
+			end,
 		}
 		font.GetTextWidth = function(_, value)
 			return #value
@@ -32,6 +35,7 @@ describe("Scouter Chat window", function()
 		}
 		local env = setmetatable({
 			S = { factories = {} },
+			BAR = { I18N = function(key, options) return options and options.default or key end },
 			require = function()
 				return {
 					WordWrapRichText = function(values) return values end,
@@ -99,6 +103,11 @@ describe("Scouter Chat window", function()
 		assert.is_true(opened)
 		assert.equals("draft", draft)
 		assert.is_false(widget:GetConfigData().scouterWindow.hideBody)
+		assert.is_true(widget:MousePress(right - 40 * scale, top - 10 * scale, 1))
+		widget:DrawScreen()
+		assert.equals(left + 8 * scale, opacityX)
+		assert.is_true(widget:MousePress(left + 66 * scale, top - (24 + 13) * scale, 1))
+		assert.equals(1, widget:GetConfigData().scouterWindow.transparency)
 		widget:Shutdown()
 		assert.is_nil(host)
 	end)

@@ -2051,6 +2051,7 @@
 			"opacity": "Opacity",
 			"show": "Show",
 			"hide": "Hide",
+			"unknown_player": "Unknown player",
 			"first_geo": "%{player} brought their first geothermal plant online",
 			"first_fusion": "%{player} brought their first fusion reactor online",
 			"first_afus": "%{player} brought their first advanced fusion reactor online",

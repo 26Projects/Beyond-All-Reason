@@ -61,6 +61,9 @@ describe("Scouter replay controls", function()
 		assert.equals(0.6, widget:GetConfigData().x)
 		assert.equals(0.7, widget:GetConfigData().y)
 		assert.is_false(widget:IsAbove(510, 550))
+		assert.is_true(widget:MousePress(900, 550, 1))
+		assert.is_true(widget:MousePress(780, 524, 1))
+		assert.is_false(widget:GetConfigData().bold)
 
 		replay = false
 		env.S.factories.replay(widget)

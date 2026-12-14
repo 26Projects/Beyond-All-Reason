@@ -40,12 +40,13 @@ local function layoutUnitWindow()
 	local fullHeight = h + headerHeight
 	local visibleHeight = unitWindow.hidden and headerHeight or fullHeight
 	unitWindow.adjustScale = math.min(unitWindow.toolbarScale, w / 248)
-	local adjustHeight = 52 * unitWindow.adjustScale
+	local adjustHeight = 74 * unitWindow.adjustScale
 	local avoidanceHeight = unitWindow.adjusting and headerHeight + adjustHeight or 0
 	if not shell.place(unitWindow, screenWidth, screenHeight, w, fullHeight, visibleHeight, avoidanceHeight, nil, x, y) then return end
 	unitWindow.controlsTop = unitWindow.header
 	unitWindow.controlsBottom = unitWindow.header - adjustHeight
 	shell.adjustBounds(unitWindow, fade, unitWindow.adjustScale)
+	unitWindow.fadeY = unitWindow.controlsBottom + 34 * unitWindow.adjustScale
 
 	return { unitWindow.top, unitWindow.left, unitWindow.bottom, unitWindow.right, unitWindow.scale }
 end
@@ -71,10 +72,9 @@ local function drawUnitAdjust(label)
 		if draw.Button then
 			draw.Button(unitWindow.left + 162 * scale, unitWindow.controlsTop - 25 * scale, unitWindow.left + 242 * scale, unitWindow.controlsTop - 3 * scale)
 		end
-		S.drawFontSlider("info", unitWindow.left, unitWindow.controlsBottom + 12 * scale, scale, unitWindow.fontSize)
-		label("Opacity", unitWindow.left + 8 * scale, unitWindow.controlsTop - 18 * scale, 10 * scale / unitWindow.toolbarScale)
+		label("Opacity", unitWindow.left + 8 * scale, unitWindow.fadeY - 4 * scale, 10 * scale / unitWindow.toolbarScale)
 		label(unitWindow.bold and "Bold On" or "Bold Off", unitWindow.left + 202 * scale, unitWindow.controlsTop - 18 * scale, 10 * scale / unitWindow.toolbarScale, "oc")
-		shell.drawOpacity(unitWindow, scale, 4)
+		shell.drawSliders(unitWindow, "info", unitWindow.controlsBottom + 12 * scale, 4, scale)
 	end
 	gl.Color(1, 1, 1, 1)
 end
@@ -150,10 +150,10 @@ function widget:MousePress(x, y, button)
 	end
 	if overUnitAdjust(x, y) then
 		if button == 1 then
-			if x >= unitWindow.left + 162 * unitWindow.adjustScale and x <= unitWindow.left + 242 * unitWindow.adjustScale then
+			if shell.overBold(unitWindow, x, y, 80, unitWindow.adjustScale) then
 				unitWindow.bold = not unitWindow.bold
 			else
-				shell.pressOpacity(unitWindow, x, y, nil, unitWindow.adjustScale)
+				shell.pressOpacity(unitWindow, x, y, 8, unitWindow.adjustScale)
 			end
 		end
 		unitWindow.headerPressed = true

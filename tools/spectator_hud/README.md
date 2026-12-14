@@ -107,8 +107,9 @@ source and the rebuilt download together so the raw GitHub link stays current.
   appear once per player in game.
 - [x] **Power milestone colors** — Verify distinct geo, fusion, and AFUS colors
   in Lua and install the milestone tracker and colors in the local widget.
-- [ ] Verify the three milestone colors in the live Events panel. The live check
-  saw lab and commander events but no completed power milestone.
+- [x] Format player names in milestone fallback text, repair older saved
+  placeholder text, and show the unit name when available.
+- [ ] Verify names, units, and all three colors in the live Events panel.
 - [ ] **Music and Replay Controls** — Verify track updates and exercise speed,
   pause, and resume in a short replay.
 
@@ -142,7 +143,9 @@ source and the rebuilt download together so the raw GitHub link stays current.
 
 - [x] **Adjust UI** — Share font and opacity slider drawing and use the same
   Bold bounds for drawing and clicks in Player Details and Team Armies.
-- [ ] Verify the shared Adjust UI controls in game at narrow and wide panel sizes.
+- [x] Group Opacity and Font size in Adjust UI, and add Bold to Events and
+  Replay Controls. Music and timer windows keep their existing interfaces.
+- [ ] Verify the grouped Adjust UI controls in game at narrow and wide panel sizes.
 - [x] **Default layout fallback** — Verify the three presets against the saved
   defaults and use the closest preset for panels missing from a saved layout.
 - [ ] Visually check the 1366 × 768, 1920 × 1080, and 3440 × 1440 presets in game.

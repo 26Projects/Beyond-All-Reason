@@ -170,6 +170,11 @@ local function roster()
 end
 
 local function insertHistory(event)
+	if event.kind == "power_milestone" and event.message:find("%{player}", 1, true) then
+		local team = state.teams[event.team]
+		local name = team and team.name or BAR.I18N("ui.scouter.unknown_player", { default = "Unknown player" })
+		event.message = event.message:gsub("%%{player}", function() return name end)
+	end
 	local position = #history + 1
 	while position > 1 and history[position - 1].frame > event.frame do position = position - 1 end
 	table.insert(history, position, event)
@@ -209,7 +214,7 @@ rowLayout.powerMessages = {
 	afus = { key = "ui.scouter.first_afus", default = "%{player} brought their first advanced fusion reactor online" },
 }
 
-function rowLayout.observePowerMilestone(teamID, milestone, announce)
+function rowLayout.observePowerMilestone(teamID, milestone, defID, announce)
 	if not milestone then return end
 	local seen = rowLayout.powerMilestones[teamID]
 	if not seen then
@@ -219,9 +224,14 @@ function rowLayout.observePowerMilestone(teamID, milestone, announce)
 	if seen[milestone] then return end
 	seen[milestone] = true
 	if announce then
-		local text = rowLayout.powerMessages[milestone]
-		insertHistory({ team = teamID, frame = Spring.GetGameFrame(), kind = "power_milestone", milestone = milestone,
-			message = BAR.I18N(text.key, { player = state.teams[teamID].name, default = text.default }) })
+		local text, definition = rowLayout.powerMessages[milestone], UnitDefs[defID]
+		local name = state.teams[teamID].name
+		local fallback = text.default:gsub("%%{player}", function() return name end)
+		local message = BAR.I18N(text.key, { player = name, default = fallback })
+		local unitName = definition.translatedHumanName or definition.humanName
+		if unitName and unitName ~= "" then message = message .. " (" .. unitName .. ")" end
+		insertHistory({ team = teamID, unitDefID = defID, frame = Spring.GetGameFrame(),
+			kind = "power_milestone", milestone = milestone, message = message })
 	end
 end
 
@@ -243,7 +253,7 @@ local function observe(unitID, baseline, reason)
 	if started and not baseline then notify(teamID, started, reason == "created" and "started" or "construction") end
 	if lab and not baseline then notify(teamID, lab, (reason == "finished" or watchedConstruction) and "online" or "spotted") end
 	if progress >= 1 then
-		rowLayout.observePowerMilestone(teamID, definitions[defID].powerMilestone,
+		rowLayout.observePowerMilestone(teamID, definitions[defID].powerMilestone, defID,
 			not baseline and (reason == "finished" or watchedConstruction))
 	end
 	observeCommander(unitID, defID, teamID, baseline, reason)

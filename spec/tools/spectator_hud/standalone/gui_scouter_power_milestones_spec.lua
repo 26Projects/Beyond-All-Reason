@@ -8,9 +8,9 @@ describe("Scouter power milestones", function()
 		local definitions = assert(source:match("(S%.model = .-)S%.bars ="))
 		local tracker = assert(source:match("(local function insertHistory.-)local function sample"))
 		local history, units = {}, {}
-		local teams = { { name = "Alpha" }, { name = "Bravo" }, { name = "Charlie" } }
+		local teams = { { name = "Alpha%1" }, { name = "Bravo" }, { name = "Charlie" } }
 		local function unit(name, geothermal)
-			return { name = name, energyMake = 300, metalCost = 100, energyCost = 0, weapons = {},
+			return { name = name, humanName = name, energyMake = 300, metalCost = 100, energyCost = 0, weapons = {},
 				customParams = { geothermal = geothermal, unitgroup = "energy" } }
 		end
 		local env = setmetatable({
@@ -29,11 +29,11 @@ describe("Scouter power milestones", function()
 			model = { observe = function()
 				return nil, nil
 			end },
-			BAR = { I18N = function(key, data) return key .. ": " .. data.player end },
+			BAR = { I18N = function(key, data) return data.default end },
 		}, { __index = _G })
-		local code = table.concat({ definitions, tracker, "return observe" }, string.char(10))
+		local code = table.concat({ definitions, tracker, "return observe, insertHistory" }, string.char(10))
 		local chunk = loadstring and setfenv(assert(loadstring(code)), env) or assert(load(code, path, "t", env))
-		local observe = chunk()
+		local observe, insertHistory = chunk()
 		env.definitions = env.S.model.definitions(env.UnitDefs, {})
 		local function seen(id, def, team, progress, baseline, reason)
 			units[id] = { def = def, team = team, progress = progress }
@@ -49,10 +49,10 @@ describe("Scouter power milestones", function()
 		seen(6, 3, 3, 1, true, "spotted")
 		seen(7, 3, 3, 1, false, "finished")
 		assert.equals(4, #history)
-		assert.equals("ui.scouter.first_geo: Alpha", history[1].message)
-		assert.equals("ui.scouter.first_fusion: Alpha", history[2].message)
-		assert.equals("ui.scouter.first_afus: Alpha", history[3].message)
-		assert.equals("ui.scouter.first_geo: Bravo", history[4].message)
+		assert.equals("Alpha%1 brought their first geothermal plant online (armgeo)", history[1].message)
+		assert.equals("Alpha%1 brought their first fusion reactor online (coruwfus)", history[2].message)
+		assert.equals("Alpha%1 brought their first advanced fusion reactor online (legafus)", history[3].message)
+		assert.equals("Bravo brought their first geothermal plant online (armgeo)", history[4].message)
 
 		local colorCode = assert(source:match("(local powerColors = .-)local function headerMetrics"))
 		local colors = {}
@@ -69,5 +69,7 @@ describe("Scouter power milestones", function()
 		end
 		assert.equals(colors[1], colors[4])
 		assert.is_true(colors[1] ~= colors[2] and colors[1] ~= colors[3] and colors[2] ~= colors[3])
+		insertHistory({ team = 1, frame = 301, kind = "power_milestone", message = "%{player} brought their first fusion reactor online" })
+		assert.equals("Alpha%1 brought their first fusion reactor online", history[5].message)
 	end)
 end)

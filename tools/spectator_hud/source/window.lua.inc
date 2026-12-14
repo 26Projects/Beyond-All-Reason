@@ -668,6 +668,7 @@ end
 function S.attachWindowShell(widget, window, options)
 	local defaultX, defaultY, defaultOpacity = window.x, window.y, window.opacity
 	local resize, fade = options.resize, options.fade
+	window.bold = true
 
 	local function layout()
 		local width, height = Spring.GetViewGeometry()
@@ -679,7 +680,7 @@ function S.attachWindowShell(widget, window, options)
 		if not S.windowShell.place(window, width, height, w, h, visibleHeight, headerHeight + adjustHeight, options.offset) then
 			return false
 		end
-		window.contentTop = window.header - adjustHeight
+		window.controlsTop, window.contentTop = window.header, window.header - adjustHeight
 		S.windowShell.adjustBounds(window, fade)
 		return true
 	end
@@ -703,6 +704,13 @@ function S.attachWindowShell(widget, window, options)
 				S.drawPanelBackground(window.left, window.contentTop, window.right, window.header, window.opacity, true)
 			end
 			S.windowShell.drawSliders(window, options.key, window.header - options.fontSliderDrop * scale, fade.knobHeight)
+			S.windowShell.drawBold(window, draw, function(value, x, y, size, align)
+				font:Begin()
+				font:SetTextColor(1, 1, 1, 1)
+				font:SetOutlineColor(0, 0, 0, 1)
+				font:Print(value, x, y, size * scale, align)
+				font:End()
+			end, 80, scale)
 		end
 
 		if not window.hidden and options.drawControls then options.drawControls(draw) end
@@ -722,7 +730,11 @@ function S.attachWindowShell(widget, window, options)
 		if y >= window.header then
 			S.windowShell.pressHeader(window, x, y, options.adjustEdge)
 		elseif window.adjusting and y >= window.contentTop then
-			S.windowShell.pressOpacity(window, x, y, fade.hitHeight)
+			if S.windowShell.overBold(window, x, y, 80, window.toolbarScale) then
+				window.bold = not window.bold
+			else
+				S.windowShell.pressOpacity(window, x, y, fade.hitHeight or 8)
+			end
 		elseif not window.hidden then
 			if resize and S.cornerDirection(x, y, window.left, window.bottom, window.right, window.scale) then
 				S.windowShell.beginResize(window, x, y)
@@ -751,7 +763,7 @@ function S.attachWindowShell(widget, window, options)
 	end
 
 	function widget:GetConfigData()
-		return { x = window.x, y = window.y, width = window.width, height = window.height, hidden = window.hidden, opacity = window.opacity }
+		return { x = window.x, y = window.y, width = window.width, height = window.height, hidden = window.hidden, opacity = window.opacity, bold = window.bold }
 	end
 
 	function widget:SetConfigData(data)
@@ -762,6 +774,7 @@ function S.attachWindowShell(widget, window, options)
 			window.height = math.max(resize.minHeight, tonumber(data.height) or resize.height)
 		end
 		window.hidden = data.hidden == true
+		window.bold = data.bold ~= false
 		window.opacity = math.max(0, math.min(1, tonumber(data.opacity) or defaultOpacity))
 	end
 end

@@ -50,7 +50,7 @@ end
 
 local chatShell = S.windowShell
 local chatHeader = { title = "Chat", titleDrop = 17 }
-local chatFade = { left = 126, width = 80, drop = 13 }
+local chatFade = { left = 66, width = 80, drop = 13 }
 local chatButtonColor = { 0.2, 0.23, 0.25, 0.9 }
 
 function state.scouterUiText(value, x, y, size, options)
@@ -196,16 +196,15 @@ function state.scouterDrawAdjust()
 	else gl.Color(0.1, 0.12, 0.14, 1); gl.Rect(window.left, window.controlsBottom, window.right, window.controlsTop) end
 	gl.Color(1, 1, 1, 1)
 	if draw and draw.Button then
-		draw.Button(window.left + 210 * scale, window.controlsTop - 49 * scale, window.left + 290 * scale, window.controlsTop - 29 * scale)
-		draw.Button(window.left + 8 * scale, window.controlsTop - 49 * scale, window.left + 98 * scale, window.controlsTop - 29 * scale)
-		draw.Button(window.left + 110 * scale, window.controlsTop - 49 * scale, window.left + 198 * scale, window.controlsTop - 29 * scale)
+		draw.Button(window.left + 210 * scale, window.controlsTop - 73 * scale, window.left + 290 * scale, window.controlsTop - 53 * scale)
+		draw.Button(window.left + 8 * scale, window.controlsTop - 73 * scale, window.left + 98 * scale, window.controlsTop - 53 * scale)
+		draw.Button(window.left + 110 * scale, window.controlsTop - 73 * scale, window.left + 198 * scale, window.controlsTop - 53 * scale)
 	end
-	S.drawFontSlider("chat", window.left, window.controlsBottom + 12 * scale, scale, window.fontSize)
-	state.scouterUiText((window.showTimestamps and "\255\160\245\170" or "\255\170\170\170") .. "Time Stamps", window.left + 250 * scale, window.controlsTop - 43 * scale, 10 * scale, "oc")
-	state.scouterUiText("Opacity", window.left + 88 * scale, window.controlsTop - 17 * scale, 9 * scale, "o")
-	state.scouterUiText(window.bold and "Bold On" or "Bold Off", window.left + 154 * scale, window.controlsTop - 43 * scale, 10 * scale, "oc")
-	state.scouterUiText("Names: " .. window.nameMode, window.left + 53 * scale, window.controlsTop - 43 * scale, 10 * scale, "oc")
-	chatShell.drawOpacity(window, scale, 4)
+	state.scouterUiText((window.showTimestamps and "\255\160\245\170" or "\255\170\170\170") .. "Time Stamps", window.left + 250 * scale, window.controlsTop - 67 * scale, 10 * scale, "oc")
+	state.scouterUiText("Opacity", window.left + 8 * scale, window.controlsTop - 17 * scale, 9 * scale, "o")
+	state.scouterUiText(window.bold and "Bold On" or "Bold Off", window.left + 154 * scale, window.controlsTop - 67 * scale, 10 * scale, "oc")
+	state.scouterUiText("Names: " .. window.nameMode, window.left + 53 * scale, window.controlsTop - 67 * scale, 10 * scale, "oc")
+	chatShell.drawSliders(window, "chat", window.controlsTop - 37 * scale, 4)
 	gl.Color(1, 1, 1, 1)
 end
 
@@ -222,11 +221,11 @@ function widget:GetTooltip(x, y)
 	local window = state.scouterWindow
 	if not window.hidden and S.cornerDirection(x, y, window.left, window.bottom, window.right, window.scale) then return "Drag to resize chat" end
 	if window.adjusting and y <= window.controlsTop and y >= window.controlsBottom then
-		if y < window.controlsTop - 26 * window.toolbarScale and x >= window.left + 210 * window.toolbarScale and x <= window.left + 290 * window.toolbarScale then
+		if y <= window.controlsTop - 53 * window.toolbarScale and x >= window.left + 210 * window.toolbarScale and x <= window.left + 290 * window.toolbarScale then
 			return "Timestamps: " .. (window.showTimestamps and "On" or "Off") .. ". Click to toggle."
 		end
-		if y < window.controlsTop - 26 * window.toolbarScale and x >= window.left + 110 * window.toolbarScale and x <= window.left + 198 * window.toolbarScale then return "Switch between regular and bold chat fonts" end
-		if y < window.controlsTop - 26 * window.toolbarScale then return "Sender names: Full, Short (10 characters), or Color (colored square). Click to cycle." end
+		if y <= window.controlsTop - 53 * window.toolbarScale and x >= window.left + 110 * window.toolbarScale and x <= window.left + 198 * window.toolbarScale then return "Switch between regular and bold chat fonts" end
+		if y <= window.controlsTop - 53 * window.toolbarScale then return "Sender names: Full, Short (10 characters), or Color (colored square). Click to cycle." end
 		if x >= window.fadeLeft - 4 * window.toolbarScale and x <= window.fadeRight + 4 * window.toolbarScale then return "Chat opacity: " .. math.floor(window.opacity * 100 + 0.5) .. "%" end
 		return "Chat UI adjustments"
 	end
@@ -313,7 +312,7 @@ function widget:MousePress(x, y, button)
 		return true
 	end
 	if button == 1 and window.adjusting and overWindow and y >= window.controlsBottom and y <= window.controlsTop then
-		if y < window.controlsTop - 26 * window.toolbarScale then
+		if y <= window.controlsTop - 53 * window.toolbarScale then
 			if x >= window.left + 8 * window.toolbarScale and x <= window.left + 98 * window.toolbarScale then
 				window.nameMode = window.nameMode == "Full" and "Short" or window.nameMode == "Short" and "Color" or "Full"
 				state.uiDirty = true; state.scouterLayout()
@@ -324,7 +323,7 @@ function widget:MousePress(x, y, button)
 				window.showTimestamps = not window.showTimestamps
 				state.uiDirty = true; state.scouterLayout()
 			end
-		elseif chatShell.pressOpacity(window, x, y) then
+		elseif chatShell.pressOpacity(window, x, y, 8) then
 			state.inputDirty = true
 		end
 		return true

@@ -63,15 +63,15 @@ S.factories.replay = function(widget)
 	S.attachWindowShell(widget, window, {
 		key = "replay", titleKey = "replay_controls", title = "Replay Controls",
 		titleDrop = 16, titleWidth = 190, fitButtons = true,
-		adjustEdge = 0, adjustHeight = 44, fontSliderDrop = 12, opacityLabelDrop = 35, resetPosition = true,
-		fade = { left = 100, width = 102, drop = 32, knobHeight = 5, hitHeight = 8 },
+		adjustEdge = 0, adjustHeight = 74, fontSliderDrop = 62, opacityLabelDrop = 39, resetPosition = true,
+		fade = { left = 66, width = 80, drop = 35, knobHeight = 4, hitHeight = 8 },
 		measure = function(width, height)
-			local scale = math.min(Spring.GetConfigFloat("ui_scale", 1), width / 340, height / 166)
-			local content = (window.hidden and 0 or 92) + (window.adjusting and 44 or 0)
+			local scale = math.min(Spring.GetConfigFloat("ui_scale", 1), width / 340, height / 190)
+			local content = (window.hidden and 0 or 92) + (window.adjusting and 74 or 0)
 			return scale, 340 * scale, (24 + content) * scale, scale, 12
 		end,
 		getFont = function()
-			return WG.fonts.getFont("fonts/exo2/Exo2-Bold.ttf")
+			return WG.fonts.getFont(window.bold and "fonts/exo2/Exo2-Bold.ttf" or "fonts/Exo2-Regular.otf")
 		end,
 		drawControls = function(draw)
 			local flow = WG.FlowUI

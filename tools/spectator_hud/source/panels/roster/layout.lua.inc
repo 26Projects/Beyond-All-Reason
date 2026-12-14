@@ -265,8 +265,8 @@ local function layoutGeometry(width, height, uiScale, viewLeft, viewBottom, scre
 	rosterWindow.left, rosterWindow.bottom, rosterWindow.right, rosterWindow.top = left, bottom, right, top
 	rosterWindow.header, rosterWindow.toolbarScale = rowLayout.toolbarBottom, rowLayout.toolbarScale
 	layoutHeaderSlots()
-	toggleLeft, transparencyY = left + 94 * rowLayout.toolbarScale, rowLayout.toolbarBottom - 14 * rowLayout.toolbarScale
-	verticalY = transparencyY - 24 * rowLayout.toolbarScale
+	toggleLeft, transparencyY = left + 94 * rowLayout.toolbarScale, rowLayout.toolbarBottom - 152 * rowLayout.toolbarScale
+	verticalY = rowLayout.toolbarBottom - 38 * rowLayout.toolbarScale
 	boldY = verticalY - 22 * rowLayout.toolbarScale
 	rowLayout.layoutButtonLeft = left + math.min((right - left) / 2, 180 * rowLayout.toolbarScale) + 8 * rowLayout.toolbarScale
 	rowLayout.layoutButtonRight = math.min(right - 4 * rowLayout.toolbarScale, rowLayout.layoutButtonLeft + 128 * rowLayout.toolbarScale)

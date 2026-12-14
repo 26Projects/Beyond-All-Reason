@@ -86,6 +86,8 @@ S.layoutDisplayOptions = {
 	player = { "showLabs", "showUnits", "nameMode", "bold" },
 	teamArmy = { "showLabels", "showMetrics", "bold", "comparePlayers" },
 	info = { "bold" },
+	events = { "bold" },
+	replay = { "bold" },
 }
 S.layoutNativeDisplayOptions = {
 	info = { "showBuilderBuildlist", "displayMapPosition", "alwaysShow" },
@@ -169,6 +171,7 @@ function S.applyLayoutGeometry(key, config, snapshot, preset, width, height, uiS
 		config.scouterWindow = target
 	end
 	for _, field in ipairs(fields) do target[field] = S.layoutCopy(geometry[field]) end
+	if (key == "events" or key == "replay") and geometry.bold == nil then target.bold = true end
 	local collapseField = S.layoutCollapseFields[key]
 	if restoreVisibility and collapseField then target[collapseField] = geometry[collapseField] == true end
 	if savedGeometry then

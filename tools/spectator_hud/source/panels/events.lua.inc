@@ -103,10 +103,10 @@ S.factories.events = function(widget)
 
 	S.attachWindowShell(widget, window, {
 		key = "events", titleKey = "events", title = "Scouter Events",
-		titleDrop = 17, adjustEdge = 2, adjustHeight = 52, fontSliderDrop = 40, opacityLabelDrop = 18,
+		titleDrop = 17, adjustEdge = 2, adjustHeight = 74, fontSliderDrop = 62, opacityLabelDrop = 39,
 		bodyBehindHeader = true, adjustBackground = true, collapseToHeader = true,
 		scrollbar = true, offset = S.eventWindowOffset,
-		fade = { left = 66, width = 80, drop = 14, knobHeight = 4 },
+		fade = { left = 66, width = 80, drop = 35, knobHeight = 4 },
 		resize = { minWidth = 260, minHeight = 120, width = 300, height = 220 },
 		measure = function(width, height)
 			local scale, w, h, size, toolbarScale = headerMetrics(width, height)
@@ -114,7 +114,7 @@ S.factories.events = function(widget)
 			return scale, w, h, toolbarScale, size
 		end,
 		getFont = function()
-			font = WG.fonts.getFont("fonts/exo2/Exo2-Bold.ttf", 1, 0.2, 2)
+			font = WG.fonts.getFont(window.bold and "fonts/exo2/Exo2-Bold.ttf" or "fonts/Exo2-Regular.otf", 1, 0.2, 2)
 			return font
 		end,
 		drawContent = function(self)

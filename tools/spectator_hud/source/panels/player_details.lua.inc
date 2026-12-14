@@ -238,12 +238,13 @@ local function layout()
 	panel.heightPixels = requestedHeight
 	panel.adjustScale = math.min(toolbarScale, panel.widthPixels / 360)
 	local visibleHeight = panel.hidden and 24 * toolbarScale or panel.heightPixels
-	local avoidanceHeight = panel.adjusting and 24 * toolbarScale + 76 * panel.adjustScale or 0
+	local avoidanceHeight = panel.adjusting and 24 * toolbarScale + 98 * panel.adjustScale or 0
 	if not shell.place(panel, width, height, panel.widthPixels, panel.heightPixels, visibleHeight, avoidanceHeight) then return false end
 	panel.bottom = panel.top - panel.heightPixels
 	panel.controlsTop = panel.header
-	panel.controlsBottom = panel.header - 76 * panel.adjustScale
+	panel.controlsBottom = panel.header - 98 * panel.adjustScale
 	shell.adjustBounds(panel, fade, panel.adjustScale)
+	panel.fadeY = panel.controlsBottom + 34 * panel.adjustScale
 	local available = (panel.heightPixels - 24 * toolbarScale) / panel.scale - 8
 	local hasUnitScrollbar = not panel.vertical and panel.unitScroll.maximum > 0
 	panel.viewport = math.max(1, available - (hasUnitScrollbar and 12 or 0))
@@ -463,7 +464,7 @@ local function drawAdjust()
 			draw.Button(panel.left + 126 * scale, panel.controlsTop - 49 * scale, panel.left + 252 * scale, panel.controlsTop - 29 * scale)
 			draw.Button(panel.left + 260 * scale, panel.controlsTop - 49 * scale, panel.left + 354 * scale, panel.controlsTop - 29 * scale)
 		end
-		label("Opacity", panel.left + 8 * scale, panel.controlsTop - 17 * scale, 10)
+		label("Opacity", panel.left + 8 * scale, panel.fadeY - 4 * scale, 10)
 		shell.drawBold(panel, draw, label, 80, scale)
 		label(panel.showLabs and "Labs On" or "Labs Off", panel.left + 63 * scale, panel.controlsTop - 43 * scale, 10, "oc")
 		label(panel.showUnits and "Total Units On" or "Total Units Off", panel.left + 189 * scale, panel.controlsTop - 43 * scale, 10, "oc")
@@ -674,17 +675,17 @@ function widget:MousePress(x, y, button)
 	local scale = panel.scale
 	if panel.adjusting and x >= panel.left and x <= panel.right and y >= panel.controlsBottom and y <= panel.controlsTop then
 		local adjustScale = panel.adjustScale
-		if y < panel.controlsTop - 26 * adjustScale then
+		if shell.pressOpacity(panel, x, y, 8, adjustScale) then return true end
+		if y <= panel.controlsTop - 29 * adjustScale and y >= panel.controlsTop - 49 * adjustScale then
 			if x >= panel.left + 8 * adjustScale and x <= panel.left + 118 * adjustScale then panel.showLabs, dirty = not panel.showLabs, true
 			elseif x >= panel.left + 126 * adjustScale and x <= panel.left + 252 * adjustScale then panel.showUnits, dirty = not panel.showUnits, true
 			elseif x >= panel.left + 260 * adjustScale and x <= panel.left + 354 * adjustScale then
 				panel.nameMode = panel.nameMode == "Full" and "Short" or panel.nameMode == "Short" and "Color" or "Full"
 			end
 			layout()
-		elseif x >= panel.left + 318 * adjustScale and x <= panel.left + 354 * adjustScale then setPlayerVertical(not panel.vertical)
+		elseif x >= panel.left + 318 * adjustScale and x <= panel.left + 354 * adjustScale
+			and math.abs(y - (panel.controlsTop - 17 * adjustScale)) <= 9 * adjustScale then setPlayerVertical(not panel.vertical)
 		elseif shell.overBold(panel, x, y, 80, adjustScale) then panel.bold, dirty = not panel.bold, true
-		else
-			shell.pressOpacity(panel, x, y, 8, adjustScale)
 		end
 		return true
 	end
