@@ -12,7 +12,7 @@ S.mouseOrder = { "replay", "vote", "events", "teamArmy", "player", "chat", "indi
 if Spring.IsReplay() then
 	S.windowControls[#S.windowControls + 1] = { "replay", "replay_controls", "Replay Controls" }
 end
-S.wheelOrder = { "events", "teamArmy", "player", "chat", "core" }
+S.wheelOrder = { "events", "teamArmy", "player", "info", "chat", "core" }
 function S.visibleChild(key)
 	local child = S.children[key]
 	if child and not child.disabled and (key == "core" or not S.hiddenWindows[key]) and (not S.headerComponents[key] or S.headerVisible(key)) then return child end

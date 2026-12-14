@@ -5,14 +5,19 @@ BAR = BAR or { Utilities = Spring.Utilities, I18N = Spring.I18N }
 local S = { factories = {}, children = {}, saved = {}, privateGlobals = {}, clearGlobals = {}, enabledKey = "ScouterSpectatorEnabled" }
 function widget:GetInfo()
 	local version = "1.1"
+	local replaces = {}
+	if Spring.GetSpectatingState() and Spring.GetConfigInt(S.enabledKey, 1) == 1 then
+		replaces = {
+			"Spectator HUD", "AdvPlayersList", "AdvPlayersList Game Info", "AdvPlayersList Unit Totals",
+			"Build menu", "Grid menu", "Order menu", "Scouter", "Ecostats", "Top Bar", "Converter Usage", "Clearmapmarks button", "Info",
+		}
+		if Spring.IsReplay() then replaces[#replaces + 1] = "Replay buttons" end
+	end
 	return { name = "Scouter_Spectator", version = version,
 		desc = "v" .. version .. " Performance Overhaul. Spectator controls and analysis. Use the Scouter icon beside the top menu to switch on/off.",
 		author = "26Projects, Codex; BAR controls by their original authors", date = "December 2026",
 		license = "GNU GPL, v2 or later", layer = 0, enabled = false,
-		replaces = Spring.GetSpectatingState() and Spring.GetConfigInt(S.enabledKey, 1) == 1 and {
-			"Spectator HUD", "AdvPlayersList", "AdvPlayersList Game Info", "AdvPlayersList Unit Totals",
-			"Build menu", "Grid menu", "Order menu", "Scouter", "Ecostats", "Top Bar", "Converter Usage", "Clearmapmarks button",
-			Spring.IsReplay() and "Replay buttons" or nil } or {} }
+		replaces = replaces }
 end
 
 S.drawEpoch = 0
@@ -3100,6 +3105,11 @@ local function layoutMusicControls()
 
 end
 
+local function stockMusic()
+	local music = WG.music
+	if music and not music.SetExternalToolbar then return music end
+end
+
 local function updatePosition()
 	local width, height = Spring.GetViewGeometry()
 	vsy = height
@@ -3112,8 +3122,14 @@ local function updatePosition()
 	end
 	local w = math.min(width, math.max(210, musicWindow.width) * scale)
 	local h = math.min(height, (musicWindow.height or 26) * scale)
-	local size = S.scaledFontSize(w / scale, h / scale, 280, 26, 11)
-	scale = math.min(scale * size / 11, w / 210, h / 22)
+	if stockMusic() then
+		-- Leave a strip below the native toolbar for the resize grips.
+		scale = math.min(h / (widgetHeight + 6), w / 230)
+		h = mathCeil(widgetHeight * scale) + mathCeil(6 * scale)
+	else
+		local size = S.scaledFontSize(w / scale, h / scale, 280, 26, 11)
+		scale = math.min(scale * size / 11, w / 210, h / 22)
+	end
 	musicWindow.scale, musicWindow.toolbarScale = scale, scale
 	if not musicShell.place(musicWindow, width, height, w, h, h, 0) then return false end
 	local changed = left ~= musicWindow.left or right ~= musicWindow.right or top ~= musicWindow.top
@@ -3129,11 +3145,13 @@ local function musicPosition()
 end
 
 function widget:GetStockDock()
-	if not WG.music or WG.music.SetExternalToolbar then return end
+	if not stockMusic() then return end
 	local dock = musicWindow.stockDock
 	if not updatePosition() then return dock end
-	if not dock or dock[1] ~= bottom or dock[2] ~= left or dock[4] ~= right or dock[5] ~= widgetScale then
-		dock = { bottom, left, bottom, right, widgetScale }
+	local dockBottom = bottom + mathCeil(6 * widgetScale)
+	local dockLeft = left + (right - left) * 0.06
+	if not dock or dock[1] ~= dockBottom or dock[2] ~= dockLeft or dock[4] ~= right or dock[5] ~= widgetScale then
+		dock = { dockBottom, dockLeft, dockBottom, right, widgetScale }
 		musicWindow.stockDock = dock
 	end
 	return dock
@@ -3148,9 +3166,17 @@ function widget:Update()
 	connectBackend()
 end
 
-function widget:IsAbove(x, y)
-	if not backend or not showGUI or not backend.GetShowGui() or not updatePosition() then return false end
+local function overMusic(x, y)
+	local music = backend or stockMusic()
+	if not music or not showGUI or not music.GetShowGui or not music.GetShowGui() or not updatePosition() then return false end
 	return x >= left and x <= right and y >= bottom and y <= top
+end
+
+function widget:IsAbove(x, y)
+	if not overMusic(x, y) then return false end
+	if backend then return true end
+	local dock = self:GetStockDock()
+	return x < dock[2] or (y < dock[1] and S.cornerDirection(x, y, left, bottom, right, widgetScale) ~= nil)
 end
 
 function widget:GetTooltip(x, y)
@@ -3162,7 +3188,32 @@ local function paintBackground(element, x1, y1, x2, y2)
 	element(x1, y1, x2, y2, 1, 0, 0, 1, 1, 1, 0, 1)
 end
 
+local function drawWindowGrips(self)
+	S.recordWindow(self, left, bottom, right, top, bottom)
+	S.drawCornerGrips(left, bottom, right, widgetScale)
+	gl.Texture(false); gl.Color(0.65, 0.67, 0.7, 0.8)
+	for i = 1, 3 do
+		gl.Rect(left + 3 * widgetScale, (bottom + top) / 2 + (i * 3 - 6) * widgetScale,
+			left + 9 * widgetScale, (bottom + top) / 2 + (i * 3 - 5) * widgetScale)
+	end
+	gl.Color(1, 1, 1, 1)
+end
+
 function widget:DrawScreen()
+	if not backend then
+		local music = stockMusic()
+		if showGUI and music and music.GetShowGui and music.GetShowGui() then
+			local dock = self:GetStockDock()
+			if dock then
+				gl.Texture(false)
+				gl.Color(0.15, 0.16, 0.17, 0.9)
+				gl.Rect(left, bottom, dock[2], top)
+				gl.Rect(dock[2], bottom, right, dock[1])
+				drawWindowGrips(self)
+			end
+		end
+		return
+	end
 	if not backend or not showGUI or not backend.GetShowGui() or not updatePosition() then return end
 	font = WG.fonts.getFont()
 	local draw = WG.FlowUI.Draw
@@ -3190,14 +3241,7 @@ function widget:DrawScreen()
 	S.cachedPaint(self.paintCache, "musicControls", drawContent, buttons.playpause, buttons.musicvolume[5], buttons.volume[5],
 		playing, playingTrack, mouseover, draggingSlider, UiSlider, UiSliderKnob)
 	drawScrollingTrackName()
-	S.recordWindow(self, left, bottom, right, top, bottom)
-	S.drawCornerGrips(left, bottom, right, widgetScale)
-	gl.Texture(false); gl.Color(0.65, 0.67, 0.7, 0.8)
-	for i = 1, 3 do
-		gl.Rect(left + 3 * widgetScale, (bottom + top) / 2 + (i * 3 - 6) * widgetScale,
-			left + 9 * widgetScale, (bottom + top) / 2 + (i * 3 - 5) * widgetScale)
-	end
-	gl.Color(1, 1, 1, 1)
+	drawWindowGrips(self)
 end
 
 local function overButton(rect, x, y, margin)
@@ -3210,12 +3254,20 @@ local function moveFader(x)
 end
 
 function widget:MousePress(x, y, button)
-	if not self:IsAbove(x, y) then return false end
-	if button == 1 and S.cornerDirection(x, y, left, bottom, right, widgetScale) then
+	if not overMusic(x, y) then return false end
+	local dock = not backend and self:GetStockDock()
+	if button == 1 and (not dock or y < dock[1]) and S.cornerDirection(x, y, left, bottom, right, widgetScale) then
 		local width = Spring.GetViewGeometry()
 		local baseScale = math.min(Spring.GetConfigFloat("ui_scale", 1), width / 240)
 		musicShell.beginResize(musicWindow, x, y, (top - bottom) / baseScale, baseScale)
 		return true
+	end
+	if not backend then
+		if button == 3 or (button == 1 and x < dock[2]) then
+			musicShell.beginDrag(musicWindow, x, y)
+			return true
+		end
+		return false
 	end
 	if not buttons.playpause then return false end
 	if button == 3 or (button == 1 and (x <= left + 12 * widgetScale or x >= buttons.volume[3] + 4 * widgetScale)) then
@@ -3461,26 +3513,181 @@ S.factories.clear = function(widget)
 	return widget
 end
 
+function S.unitDetailsCard()
+	local card = { count = 0, groups = {}, offset = 0 }
+	local elapsed = 0.12
+	local preview, customHover, hoverUnit, details, grid
+
+	local function number(value)
+		if value >= 1000000 then return string.format("%.1fm", value / 1000000) end
+		if value >= 10000 then return string.format("%.1fk", value / 1000) end
+		return string.format("%.0f", value)
+	end
+
+	local function stat(key, value)
+		return BAR.I18N("ui.info." .. key) .. "  " .. value
+	end
+
+	function card.select(counts)
+		local count, metal, energy, power = 0, 0, 0, 0
+		local groups = {}
+		for id, units in pairs(counts or {}) do
+			local def = UnitDefs[id]
+			if def and #units > 0 then
+				count = count + #units
+				metal = metal + #units * (def.metalCost or 0)
+				energy = energy + #units * (def.energyCost or 0)
+				power = power + #units * (def.buildSpeed or 0)
+				groups[#groups + 1] = { id = id, units = units, count = tostring(#units) }
+			end
+		end
+		table.sort(groups, function(a, b)
+			if #a.units ~= #b.units then return #a.units > #b.units end
+			return a.id < b.id
+		end)
+		card.count, card.groups, card.offset, preview, grid = count, groups, 0, nil, nil
+		details, elapsed = nil, 0.12
+		card.summary = stat("metal", number(metal)) .. "     " .. stat("energy", number(energy))
+			.. (power > 0 and ("     " .. stat("buildpower", number(power))) or "")
+	end
+
+	function card.preview(id)
+		preview, details, elapsed = UnitDefs[id] and id or nil, nil, 0.12
+	end
+
+	function card.setHover(kind, unit)
+		customHover = kind == "unit" and unit or nil
+	end
+
+	function card.selectionCount()
+		return preview and 0 or card.count
+	end
+
+	function card.update(dt)
+		if not preview and card.count > 1 then return end
+		elapsed = elapsed + dt
+		if elapsed < 0.12 then return end
+		elapsed = 0
+		hoverUnit = customHover
+		if not preview and not hoverUnit and card.count == 0 then
+			local x, y, _, _, _, offScreen = Spring.GetMouseState()
+			if not offScreen and not S.overMinimap(x, y) and not S.windowAt(x, y, true) then
+				local kind, unit = Spring.TraceScreenRay(x, y)
+				if kind == "unit" then hoverUnit = unit end
+			end
+		end
+		local group = card.groups[1]
+		local unit = not preview and (card.count == 1 and group.units[1] or hoverUnit) or nil
+		local id = preview or (unit and Spring.GetUnitDefID(unit))
+		local def = UnitDefs[id]
+		if not def then details = nil; return end
+		local health, maxHealth, _, _, progress
+		if unit then health, maxHealth, _, _, progress = Spring.GetUnitHealth(unit) end
+		local rows = {
+			stat("health", health and maxHealth and number(health) .. " / " .. number(maxHealth) or number(def.health or 0)),
+			stat("metal", number(def.metalCost or 0)) .. "     " .. stat("energy", number(def.energyCost or 0)),
+		}
+		local traits = {}
+		for _, item in ipairs({ { "weaponrange", def.maxWeaponRange }, { "speed", def.speed },
+			{ "buildpower", def.buildSpeed }, { "los", def.sightDistance } }) do
+			if item[2] and item[2] > 0 then traits[#traits + 1] = stat(item[1], number(item[2])) end
+		end
+		for index = 1, #traits, 2 do
+			rows[#rows + 1] = table.concat(traits, "     ", index, math.min(index + 1, #traits))
+		end
+		if progress and progress < 1 then
+			rows[#rows + 1] = BAR.I18N("ui.scouter.unit_build_progress", { default = "Build progress" }) .. "  " .. number(progress * 100) .. "%"
+		end
+		details = { id = id, name = def.translatedHumanName or def.humanName or def.name, rows = rows }
+	end
+
+	local function portrait(id, left, top, size)
+		gl.Color(1, 1, 1, 1)
+		gl.Texture("#" .. id)
+		gl.TexRect(left, top - size, left + size, top)
+		gl.Texture(false)
+	end
+
+	function card.visible()
+		return details ~= nil or card.count > 1
+	end
+
+	function card.draw(style)
+		grid = nil
+		local font, size = style.font, style.fontSize
+		local left, top = style.left + 8, style.bottom + style.height - 8
+		local width = style.width - 16
+		font:SetTextColor(1, 1, 1, 1)
+		font:SetOutlineColor(0, 0, 0, 1)
+		local function printLine(value, x, y, fontSize, maxWidth, options)
+			font:Print(value, x, y, math.min(fontSize, maxWidth / math.max(1, font:GetTextWidth(value))), options or "o")
+		end
+		if not preview and card.count > 1 then
+			local pitch = math.max(27, size * 3)
+			local columns = math.max(1, math.floor(width / pitch))
+			local rows = math.max(1, math.floor((style.height - size * 1.8 - 16) / pitch))
+			grid = { left = left, top = top - size * 1.8, pitch = pitch, columns = columns, rows = rows }
+			grid.maxOffset = math.max(0, math.ceil(#card.groups / columns) - rows)
+			card.offset = math.min(card.offset, grid.maxOffset)
+			local first = card.offset * columns + 1
+			local last = math.min(#card.groups, first + rows * columns - 1)
+			for index = first, last do
+				local slot = index - first
+				local x = left + slot % columns * pitch
+				local y = grid.top - math.floor(slot / columns) * pitch
+				portrait(card.groups[index].id, x, y, pitch - 3)
+			end
+			font:Begin()
+			printLine(card.summary, left, top - size, size, width)
+			for index = first, last do
+				local slot = index - first
+				local x = left + slot % columns * pitch
+				local y = grid.top - math.floor(slot / columns) * pitch
+				printLine(card.groups[index].count, x + pitch - 5, y - pitch + 6, size, pitch - 6, "or")
+			end
+			font:End()
+		elseif details then
+			local iconSize = math.min(width * 0.27, style.height - 16, size * 4)
+			portrait(details.id, left, top, iconSize)
+			local textLeft = left + iconSize + 8
+			local lineHeight = math.min(size * 1.32, (style.height - 16) / (#details.rows + 1))
+			font:Begin()
+			printLine(details.name, textLeft, top - lineHeight * 0.82, size * 1.1, width - iconSize - 8)
+			for index, row in ipairs(details.rows) do
+				printLine(row, textLeft, top - lineHeight * (index + 0.82), size, width - iconSize - 8)
+			end
+			font:End()
+		end
+	end
+
+	function card.groupAt(x, y)
+		if not grid then return end
+		local column = math.floor((x - grid.left) / grid.pitch)
+		local row = math.floor((grid.top - y) / grid.pitch)
+		if column >= 0 and column < grid.columns and row >= 0 and row < grid.rows then
+			return card.groups[(card.offset + row) * grid.columns + column + 1]
+		end
+	end
+
+	function card.scroll(up)
+		if not grid or grid.maxOffset == 0 then return false end
+		card.offset = math.max(0, math.min(grid.maxOffset, card.offset + (up and -1 or 1)))
+		return true
+	end
+
+	return card
+end
+
 S.factories.info = function(widget)
 local unitWindow = { hidden = false, fontSize = 11, bold = true, opacity = Spring.GetConfigFloat("ui_opacity", 0.7) }
-local windowAPI, cardStyle = {}, {}
-local backend, displaySettings
+local cardStyle = {}
+local card = S.unitDetailsCard()
+local infoAPI, previousInfo, selectionInfo
 local shell = S.windowShell
 local header = { titleDrop = 17, buttonDrop = 16 }
 local fade = { left = 66, width = 80, drop = 14 }
-local function connectBackend()
-	local info = WG.info and WG.info.ExternalCard
-	if info == backend then return end
-	backend = info
-	if backend then
-		backend.SetAttached(true)
-		if displaySettings then backend.SetDisplaySettings(displaySettings) end
-	end
-end
-
 local function layoutUnitWindow()
 	local screenWidth, screenHeight = Spring.GetViewGeometry()
-	if not backend then return end
 	unitWindow.scale = math.min(Spring.GetConfigFloat("ui_scale", 1), screenWidth / 300, screenHeight / 140)
 	unitWindow.fontSize = S.manualFontSizes.info or S.scaledFontSize(unitWindow.width, unitWindow.height, 320, 160, 11)
 	unitWindow.minimumWidth = 260
@@ -3515,12 +3722,29 @@ local function layoutUnitWindow()
 end
 
 function widget:Initialize()
-	connectBackend()
 	unitWindow.ready = true
-	WG.scouterUnitWindow = { GetPosition = layoutUnitWindow }
+	WG.scouterUnitWindow = { GetPosition = layoutUnitWindow, PreviewUnitDef = card.preview }
+	previousInfo = WG.info
+	infoAPI = {
+		setCustomHover = card.setHover,
+		clearCustomHover = function() card.setHover() end,
+		displayUnitDefID = card.preview,
+		clearDisplayUnitDefID = function() card.preview() end,
+		getIsShowing = function() return not unitWindow.hidden and not S.hiddenWindows.info and card.visible() end,
+	}
+	WG.info = infoAPI
+	if Spring.GetDrawSelectionInfo then selectionInfo = Spring.GetDrawSelectionInfo() end
+	if Spring.SetDrawSelectionInfo then Spring.SetDrawSelectionInfo(false) end
+	Spring.SendCommands("tooltip 0")
 end
 
-widget.Update = connectBackend
+function widget:Update(dt)
+	if not unitWindow.hidden and not S.hiddenWindows.info then card.update(dt) end
+end
+
+function widget:SelectionChanged()
+	card.select(Spring.GetSelectedUnitsSorted())
+end
 
 local function overUnitAdjust(x, y)
 	return unitWindow.adjusting and x >= unitWindow.left and x <= unitWindow.right
@@ -3542,7 +3766,7 @@ local function drawUnitAdjust(label)
 	gl.Color(1, 1, 1, 1)
 end
 
-function windowAPI.drawFrame(headerOnly)
+local function drawFrame(headerOnly)
 	local scale = unitWindow.toolbarScale
 	local left, right = unitWindow.left, unitWindow.right
 	local divider = unitWindow.controlsTop
@@ -3556,7 +3780,7 @@ end
 
 function header.drawTitle(labelFont, x, y, scale)
 	local title = BAR.I18N("ui.scouter.unit_details", { default = "Unit details" })
-	local selectedCount = backend.GetSelectionCount()
+	local selectedCount = card.selectionCount()
 	if selectedCount > 0 then
 		title = BAR.I18N("ui.info.selectedunits", { default = "Selected units" }) .. " (" .. selectedCount .. ")"
 	end
@@ -3569,11 +3793,12 @@ function widget:DrawScreen()
 	if not layoutUnitWindow() then return end
 	S.recordWindow(self, unitWindow.left, unitWindow.bottom, unitWindow.right, unitWindow.top)
 	local face = unitWindow.bold and "fonts/exo2/Exo2-Bold.ttf" or "fonts/Exo2-Regular.otf"
-	cardStyle.font, cardStyle.loadedFontSize = WG.fonts.getFont(face)
+	cardStyle.font = WG.fonts.getFont(face)
 	cardStyle.fontSize = unitWindow.fontSize * unitWindow.scale
 	cardStyle.left, cardStyle.bottom = unitWindow.left, unitWindow.header - cardStyle.height
-	cardStyle.drawFrame = windowAPI.drawFrame
-	if unitWindow.hidden or not backend.Draw(cardStyle) then windowAPI.drawFrame(true) end
+	local showContent = not unitWindow.hidden and card.visible()
+	drawFrame(not showContent)
+	if showContent then card.draw(cardStyle) end
 	local scale, draw = unitWindow.toolbarScale, WG.FlowUI.Draw
 	shell.drawButton(unitWindow, draw, false)
 	if not unitWindow.hidden then
@@ -3592,8 +3817,10 @@ end
 
 function widget:IsAbove(x, y)
 	if not layoutUnitWindow() then return false end
-	return overUnitAdjust(x, y) or (x >= unitWindow.left and x <= unitWindow.right and y <= unitWindow.top
-		and y >= unitWindow.bottom)
+	if overUnitAdjust(x, y) then return true end
+	if x < unitWindow.left or x > unitWindow.right or y < unitWindow.bottom or y > unitWindow.top then return false end
+	return y >= unitWindow.header or card.visible()
+		or S.cornerDirection(x, y, unitWindow.left, unitWindow.bottom, unitWindow.right, unitWindow.scale) ~= nil
 end
 
 function widget:GetTooltip(x, y)
@@ -3603,6 +3830,11 @@ function widget:GetTooltip(x, y)
 		if x >= unitWindow.right - 76 * unitWindow.toolbarScale and x <= unitWindow.right - 2 * unitWindow.toolbarScale then return "Open/close selected-unit UI adjustments" end
 		if x >= unitWindow.right - 134 * unitWindow.toolbarScale and x <= unitWindow.right - 86 * unitWindow.toolbarScale then return unitWindow.hidden and "Show selected-unit details" or "Hide selected-unit details" end
 		return "Drag to move selected-unit details"
+	end
+	local group = not unitWindow.hidden and y > unitWindow.bottom and card.groupAt(x, y)
+	if group then
+		local def = UnitDefs[group.id]
+		return def.translatedHumanName or def.humanName or def.name
 	end
 	return "Selected-unit details"
 end
@@ -3632,7 +3864,12 @@ function widget:MousePress(x, y, button)
 		shell.beginResize(unitWindow, x, y, cardStyle.height / unitWindow.scale)
 		return true
 	end
-	return backend.MousePress(x, y, button)
+	local group = button == 1 and not unitWindow.hidden and card.groupAt(x, y)
+	if group then
+		Spring.SelectUnitArray(group.units)
+		return true
+	end
+	return false
 end
 
 function widget:MouseMove(x, y)
@@ -3644,29 +3881,26 @@ function widget:MouseMove(x, y)
 	end
 end
 
-function widget:MouseRelease(x, y, button)
+function widget:MouseRelease()
 	shell.release(unitWindow)
 	if unitWindow.headerPressed then
 		unitWindow.headerPressed = nil
 		return true
 	end
-	if backend then return backend.MouseRelease(x, y, button) end
+end
+
+function widget:MouseWheel(up)
+	local x, y = Spring.GetMouseState()
+	return not unitWindow.hidden and not overUnitAdjust(x, y) and self:IsAbove(x, y)
+		and y < unitWindow.header and card.scroll(up)
 end
 
 function widget:GetConfigData()
-	local config = backend and backend.GetDisplaySettings() or displaySettings or {}
-	config.scouterWindow = { x = unitWindow.x, y = unitWindow.y, hidden = unitWindow.hidden,
-		width = unitWindow.width, height = unitWindow.height, bold = unitWindow.bold, opacity = unitWindow.opacity }
-	return config
+	return { scouterWindow = { x = unitWindow.x, y = unitWindow.y, hidden = unitWindow.hidden,
+		width = unitWindow.width, height = unitWindow.height, bold = unitWindow.bold, opacity = unitWindow.opacity } }
 end
 
 function widget:SetConfigData(config)
-	displaySettings = {
-		showBuilderBuildlist = config.showBuilderBuildlist,
-		displayMapPosition = config.displayMapPosition,
-		alwaysShow = config.alwaysShow,
-	}
-	if backend then backend.SetDisplaySettings(displaySettings) end
 	local saved = config.scouterWindow
 	if type(saved) == "table" then
 		if type(saved.x) == "number" and type(saved.y) == "number" then unitWindow.x, unitWindow.y = saved.x, saved.y end
@@ -3681,8 +3915,9 @@ end
 
 function widget:Shutdown()
 	WG.scouterUnitWindow = nil
-	if backend and WG.info and WG.info.ExternalCard == backend then backend.SetAttached(false) end
-	backend = nil
+	if WG.info == infoAPI then WG.info = previousInfo end
+	if selectionInfo ~= nil then Spring.SetDrawSelectionInfo(selectionInfo) end
+	Spring.SendCommands("tooltip 1")
 end
 
 return widget
@@ -3738,10 +3973,44 @@ local function attachStockChat(chat)
 		return message
 	end)
 	local function noop() end
+	local anchor, proxy = {}, {}
+	local anchorLeft, anchorTop, anchorWidth, anchorHeight
+	proxy.GetPosition = function() return anchor end
+	local function dockInput(window, width, height)
+		if not (chat.getFontsize and chat.setFontsize and chat.getMaxLines and chat.getMaxConsoleLines) then return end
+		local scale = Spring.GetConfigFloat("ui_scale", 1)
+		local font = chat.getFontsize()
+		local size = 21 * math.max(1, math.min(1.2, 1 + (1 - height / 1200) * 0.5)) * height * 0.00075 * scale * font
+		local lineHeight = math.floor(size * 1.36)
+		local inputHeight = math.floor(math.floor(size * 1.03) * 2.3)
+		local margin, padding = WG.FlowUI.elementMargin or 0, WG.FlowUI.elementPadding or 0
+		local background = padding + math.floor(lineHeight * 0.5)
+		local left = math.floor(math.min(window.left, width * 0.74 - 8, math.max(0, width - 280 * scale)))
+		local top = math.floor(window.visibleBottom)
+		if top < inputHeight then top = math.min(height, math.ceil(window.top + inputHeight)) end
+		local dx, dy = S.minimapPopupOffset(left, top - inputHeight, math.max(left + 1, window.right), top, width, height)
+		if dx then left, top = left + dx, top + dy end
+		-- Stock Chat derives the editor position from its top-bar anchor during ViewResize.
+		local y = top + 2 * margin + background + math.ceil(background * 1.5)
+			+ chat.getMaxConsoleLines() * math.floor(size * 0.85 * 1.36) + chat.getMaxLines() * lineHeight
+		if left ~= anchorLeft or y ~= anchorTop or width ~= anchorWidth or height ~= anchorHeight then
+			anchor[1], anchor[2], anchor[3], anchor[4] = left, y, window.right, y
+			local topbar = WG.topbar
+			WG.topbar = proxy
+			local ok, message = pcall(chat.setFontsize, font)
+			WG.topbar = topbar
+			if not ok then
+				Spring.Echo("Scouter Chat editor placement: " .. tostring(message))
+			end
+			anchorLeft, anchorTop, anchorWidth, anchorHeight = left, y, width, height
+		end
+		if chat.isInputActive and chat.isInputActive() then return top - inputHeight end
+	end
 	return {
 		stock = true,
 		GetHistory = function() return history end,
 		GetInputState = function() return false, false, false, 0 end,
+		DockInput = dockInput,
 		UpdateInput = noop, DrawInput = noop, MouseMove = noop, MouseRelease = noop,
 		SetHost = function()
 			chat.removeChatProcessor(processor)
@@ -3855,6 +4124,7 @@ function state.scouterLayout(hitTestOnly)
 	backend.UpdateInput(inputLayout, state.inputDirty or window.inputMinimapRevision ~= S.minimap.revision)
 	window.inputMinimapRevision = S.minimap.revision
 	state.inputDirty = false
+	window.stockInputBottom = backend.stock and backend.DockInput(window, width, height) or nil
 
 	window.textInset = window.showTimestamps
 		and math.max(53, font:GetTextWidth("00:00") * (window.fontSize - 1) + 14) or 8
@@ -4005,7 +4275,8 @@ function widget:DrawScreen()
 	if not backend or Spring.IsGUIHidden() or select(3, backend.GetInputState()) then return end
 	if not state.scouterLayout() then return end
 	local window = state.scouterWindow
-	S.recordWindow(self, window.left, window.visibleBottom, window.right, window.top, window.visibleBottom)
+	S.recordWindow(self, window.left, math.min(window.visibleBottom, window.stockInputBottom or window.visibleBottom),
+		window.right, window.top, window.visibleBottom)
 	local toolbarScale = window.toolbarScale
 	local draw = WG.FlowUI and WG.FlowUI.Draw
 	gl.Texture(false)
@@ -6041,6 +6312,7 @@ function widget:MousePress(x, y, button)
 		local hit = playerHitAt(x, y)
 		if hit and not hit.army then
 			if hit.lab then expanded[hit.lab], dirty = expanded[hit.lab] == false, true
+			elseif hit.cell.option and WG.scouterUnitWindow then WG.scouterUnitWindow.PreviewUnitDef(hit.cell.def)
 			elseif hit.cell.units then Spring.SelectUnitArray(hit.cell.units)
 			elseif hit.cell.unit then Spring.SelectUnitArray({ hit.cell.unit }) end
 		end
@@ -6422,6 +6694,7 @@ end
 S.nativeWidgets = {
 	gui_spectator_hud = "Spectator HUD",
 	gui_ecostats = "Ecostats",
+	gui_info = "Info",
 	gui_top_bar = "Top Bar",
 	gui_converter_usage = "Converter Usage",
 	gui_clearmapmarks = "Clearmapmarks button",
@@ -7563,7 +7836,7 @@ S.mouseOrder = { "replay", "vote", "events", "teamArmy", "player", "chat", "indi
 if Spring.IsReplay() then
 	S.windowControls[#S.windowControls + 1] = { "replay", "replay_controls", "Replay Controls" }
 end
-S.wheelOrder = { "events", "teamArmy", "player", "chat", "core" }
+S.wheelOrder = { "events", "teamArmy", "player", "info", "chat", "core" }
 function S.visibleChild(key)
 	local child = S.children[key]
 	if child and not child.disabled and (key == "core" or not S.hiddenWindows[key]) and (not S.headerComponents[key] or S.headerVisible(key)) then return child end

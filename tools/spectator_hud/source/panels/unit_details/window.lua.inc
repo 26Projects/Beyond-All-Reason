@@ -1,23 +1,13 @@
 S.factories.info = function(widget)
 local unitWindow = { hidden = false, fontSize = 11, bold = true, opacity = Spring.GetConfigFloat("ui_opacity", 0.7) }
-local windowAPI, cardStyle = {}, {}
-local backend, displaySettings
+local cardStyle = {}
+local card = S.unitDetailsCard()
+local infoAPI, previousInfo, selectionInfo
 local shell = S.windowShell
 local header = { titleDrop = 17, buttonDrop = 16 }
 local fade = { left = 66, width = 80, drop = 14 }
-local function connectBackend()
-	local info = WG.info and WG.info.ExternalCard
-	if info == backend then return end
-	backend = info
-	if backend then
-		backend.SetAttached(true)
-		if displaySettings then backend.SetDisplaySettings(displaySettings) end
-	end
-end
-
 local function layoutUnitWindow()
 	local screenWidth, screenHeight = Spring.GetViewGeometry()
-	if not backend then return end
 	unitWindow.scale = math.min(Spring.GetConfigFloat("ui_scale", 1), screenWidth / 300, screenHeight / 140)
 	unitWindow.fontSize = S.manualFontSizes.info or S.scaledFontSize(unitWindow.width, unitWindow.height, 320, 160, 11)
 	unitWindow.minimumWidth = 260
@@ -52,12 +42,29 @@ local function layoutUnitWindow()
 end
 
 function widget:Initialize()
-	connectBackend()
 	unitWindow.ready = true
-	WG.scouterUnitWindow = { GetPosition = layoutUnitWindow }
+	WG.scouterUnitWindow = { GetPosition = layoutUnitWindow, PreviewUnitDef = card.preview }
+	previousInfo = WG.info
+	infoAPI = {
+		setCustomHover = card.setHover,
+		clearCustomHover = function() card.setHover() end,
+		displayUnitDefID = card.preview,
+		clearDisplayUnitDefID = function() card.preview() end,
+		getIsShowing = function() return not unitWindow.hidden and not S.hiddenWindows.info and card.visible() end,
+	}
+	WG.info = infoAPI
+	if Spring.GetDrawSelectionInfo then selectionInfo = Spring.GetDrawSelectionInfo() end
+	if Spring.SetDrawSelectionInfo then Spring.SetDrawSelectionInfo(false) end
+	Spring.SendCommands("tooltip 0")
 end
 
-widget.Update = connectBackend
+function widget:Update(dt)
+	if not unitWindow.hidden and not S.hiddenWindows.info then card.update(dt) end
+end
+
+function widget:SelectionChanged()
+	card.select(Spring.GetSelectedUnitsSorted())
+end
 
 local function overUnitAdjust(x, y)
 	return unitWindow.adjusting and x >= unitWindow.left and x <= unitWindow.right
@@ -79,7 +86,7 @@ local function drawUnitAdjust(label)
 	gl.Color(1, 1, 1, 1)
 end
 
-function windowAPI.drawFrame(headerOnly)
+local function drawFrame(headerOnly)
 	local scale = unitWindow.toolbarScale
 	local left, right = unitWindow.left, unitWindow.right
 	local divider = unitWindow.controlsTop
@@ -93,7 +100,7 @@ end
 
 function header.drawTitle(labelFont, x, y, scale)
 	local title = BAR.I18N("ui.scouter.unit_details", { default = "Unit details" })
-	local selectedCount = backend.GetSelectionCount()
+	local selectedCount = card.selectionCount()
 	if selectedCount > 0 then
 		title = BAR.I18N("ui.info.selectedunits", { default = "Selected units" }) .. " (" .. selectedCount .. ")"
 	end
@@ -106,11 +113,12 @@ function widget:DrawScreen()
 	if not layoutUnitWindow() then return end
 	S.recordWindow(self, unitWindow.left, unitWindow.bottom, unitWindow.right, unitWindow.top)
 	local face = unitWindow.bold and "fonts/exo2/Exo2-Bold.ttf" or "fonts/Exo2-Regular.otf"
-	cardStyle.font, cardStyle.loadedFontSize = WG.fonts.getFont(face)
+	cardStyle.font = WG.fonts.getFont(face)
 	cardStyle.fontSize = unitWindow.fontSize * unitWindow.scale
 	cardStyle.left, cardStyle.bottom = unitWindow.left, unitWindow.header - cardStyle.height
-	cardStyle.drawFrame = windowAPI.drawFrame
-	if unitWindow.hidden or not backend.Draw(cardStyle) then windowAPI.drawFrame(true) end
+	local showContent = not unitWindow.hidden and card.visible()
+	drawFrame(not showContent)
+	if showContent then card.draw(cardStyle) end
 	local scale, draw = unitWindow.toolbarScale, WG.FlowUI.Draw
 	shell.drawButton(unitWindow, draw, false)
 	if not unitWindow.hidden then
@@ -129,8 +137,10 @@ end
 
 function widget:IsAbove(x, y)
 	if not layoutUnitWindow() then return false end
-	return overUnitAdjust(x, y) or (x >= unitWindow.left and x <= unitWindow.right and y <= unitWindow.top
-		and y >= unitWindow.bottom)
+	if overUnitAdjust(x, y) then return true end
+	if x < unitWindow.left or x > unitWindow.right or y < unitWindow.bottom or y > unitWindow.top then return false end
+	return y >= unitWindow.header or card.visible()
+		or S.cornerDirection(x, y, unitWindow.left, unitWindow.bottom, unitWindow.right, unitWindow.scale) ~= nil
 end
 
 function widget:GetTooltip(x, y)
@@ -140,6 +150,11 @@ function widget:GetTooltip(x, y)
 		if x >= unitWindow.right - 76 * unitWindow.toolbarScale and x <= unitWindow.right - 2 * unitWindow.toolbarScale then return "Open/close selected-unit UI adjustments" end
 		if x >= unitWindow.right - 134 * unitWindow.toolbarScale and x <= unitWindow.right - 86 * unitWindow.toolbarScale then return unitWindow.hidden and "Show selected-unit details" or "Hide selected-unit details" end
 		return "Drag to move selected-unit details"
+	end
+	local group = not unitWindow.hidden and y > unitWindow.bottom and card.groupAt(x, y)
+	if group then
+		local def = UnitDefs[group.id]
+		return def.translatedHumanName or def.humanName or def.name
 	end
 	return "Selected-unit details"
 end
@@ -169,7 +184,12 @@ function widget:MousePress(x, y, button)
 		shell.beginResize(unitWindow, x, y, cardStyle.height / unitWindow.scale)
 		return true
 	end
-	return backend.MousePress(x, y, button)
+	local group = button == 1 and not unitWindow.hidden and card.groupAt(x, y)
+	if group then
+		Spring.SelectUnitArray(group.units)
+		return true
+	end
+	return false
 end
 
 function widget:MouseMove(x, y)
@@ -181,29 +201,26 @@ function widget:MouseMove(x, y)
 	end
 end
 
-function widget:MouseRelease(x, y, button)
+function widget:MouseRelease()
 	shell.release(unitWindow)
 	if unitWindow.headerPressed then
 		unitWindow.headerPressed = nil
 		return true
 	end
-	if backend then return backend.MouseRelease(x, y, button) end
+end
+
+function widget:MouseWheel(up)
+	local x, y = Spring.GetMouseState()
+	return not unitWindow.hidden and not overUnitAdjust(x, y) and self:IsAbove(x, y)
+		and y < unitWindow.header and card.scroll(up)
 end
 
 function widget:GetConfigData()
-	local config = backend and backend.GetDisplaySettings() or displaySettings or {}
-	config.scouterWindow = { x = unitWindow.x, y = unitWindow.y, hidden = unitWindow.hidden,
-		width = unitWindow.width, height = unitWindow.height, bold = unitWindow.bold, opacity = unitWindow.opacity }
-	return config
+	return { scouterWindow = { x = unitWindow.x, y = unitWindow.y, hidden = unitWindow.hidden,
+		width = unitWindow.width, height = unitWindow.height, bold = unitWindow.bold, opacity = unitWindow.opacity } }
 end
 
 function widget:SetConfigData(config)
-	displaySettings = {
-		showBuilderBuildlist = config.showBuilderBuildlist,
-		displayMapPosition = config.displayMapPosition,
-		alwaysShow = config.alwaysShow,
-	}
-	if backend then backend.SetDisplaySettings(displaySettings) end
 	local saved = config.scouterWindow
 	if type(saved) == "table" then
 		if type(saved.x) == "number" and type(saved.y) == "number" then unitWindow.x, unitWindow.y = saved.x, saved.y end
@@ -218,8 +235,9 @@ end
 
 function widget:Shutdown()
 	WG.scouterUnitWindow = nil
-	if backend and WG.info and WG.info.ExternalCard == backend then backend.SetAttached(false) end
-	backend = nil
+	if WG.info == infoAPI then WG.info = previousInfo end
+	if selectionInfo ~= nil then Spring.SetDrawSelectionInfo(selectionInfo) end
+	Spring.SendCommands("tooltip 1")
 end
 
 return widget

@@ -48,10 +48,44 @@ local function attachStockChat(chat)
 		return message
 	end)
 	local function noop() end
+	local anchor, proxy = {}, {}
+	local anchorLeft, anchorTop, anchorWidth, anchorHeight
+	proxy.GetPosition = function() return anchor end
+	local function dockInput(window, width, height)
+		if not (chat.getFontsize and chat.setFontsize and chat.getMaxLines and chat.getMaxConsoleLines) then return end
+		local scale = Spring.GetConfigFloat("ui_scale", 1)
+		local font = chat.getFontsize()
+		local size = 21 * math.max(1, math.min(1.2, 1 + (1 - height / 1200) * 0.5)) * height * 0.00075 * scale * font
+		local lineHeight = math.floor(size * 1.36)
+		local inputHeight = math.floor(math.floor(size * 1.03) * 2.3)
+		local margin, padding = WG.FlowUI.elementMargin or 0, WG.FlowUI.elementPadding or 0
+		local background = padding + math.floor(lineHeight * 0.5)
+		local left = math.floor(math.min(window.left, width * 0.74 - 8, math.max(0, width - 280 * scale)))
+		local top = math.floor(window.visibleBottom)
+		if top < inputHeight then top = math.min(height, math.ceil(window.top + inputHeight)) end
+		local dx, dy = S.minimapPopupOffset(left, top - inputHeight, math.max(left + 1, window.right), top, width, height)
+		if dx then left, top = left + dx, top + dy end
+		-- Stock Chat derives the editor position from its top-bar anchor during ViewResize.
+		local y = top + 2 * margin + background + math.ceil(background * 1.5)
+			+ chat.getMaxConsoleLines() * math.floor(size * 0.85 * 1.36) + chat.getMaxLines() * lineHeight
+		if left ~= anchorLeft or y ~= anchorTop or width ~= anchorWidth or height ~= anchorHeight then
+			anchor[1], anchor[2], anchor[3], anchor[4] = left, y, window.right, y
+			local topbar = WG.topbar
+			WG.topbar = proxy
+			local ok, message = pcall(chat.setFontsize, font)
+			WG.topbar = topbar
+			if not ok then
+				Spring.Echo("Scouter Chat editor placement: " .. tostring(message))
+			end
+			anchorLeft, anchorTop, anchorWidth, anchorHeight = left, y, width, height
+		end
+		if chat.isInputActive and chat.isInputActive() then return top - inputHeight end
+	end
 	return {
 		stock = true,
 		GetHistory = function() return history end,
 		GetInputState = function() return false, false, false, 0 end,
+		DockInput = dockInput,
 		UpdateInput = noop, DrawInput = noop, MouseMove = noop, MouseRelease = noop,
 		SetHost = function()
 			chat.removeChatProcessor(processor)
@@ -165,6 +199,7 @@ function state.scouterLayout(hitTestOnly)
 	backend.UpdateInput(inputLayout, state.inputDirty or window.inputMinimapRevision ~= S.minimap.revision)
 	window.inputMinimapRevision = S.minimap.revision
 	state.inputDirty = false
+	window.stockInputBottom = backend.stock and backend.DockInput(window, width, height) or nil
 
 	window.textInset = window.showTimestamps
 		and math.max(53, font:GetTextWidth("00:00") * (window.fontSize - 1) + 14) or 8
@@ -315,7 +350,8 @@ function widget:DrawScreen()
 	if not backend or Spring.IsGUIHidden() or select(3, backend.GetInputState()) then return end
 	if not state.scouterLayout() then return end
 	local window = state.scouterWindow
-	S.recordWindow(self, window.left, window.visibleBottom, window.right, window.top, window.visibleBottom)
+	S.recordWindow(self, window.left, math.min(window.visibleBottom, window.stockInputBottom or window.visibleBottom),
+		window.right, window.top, window.visibleBottom)
 	local toolbarScale = window.toolbarScale
 	local draw = WG.FlowUI and WG.FlowUI.Draw
 	gl.Texture(false)

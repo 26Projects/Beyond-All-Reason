@@ -5,7 +5,7 @@
 ### Which build to install and test
 
 The file in `standalone/` is the compact GitHub download. On stock BAR it
-uses native Unit Details, Catching Up, Vote, music, and Player-TV
+uses native Catching Up, Vote, music, and Player-TV
 controls when the native Scouter integration APIs are unavailable. The stock
 Chat fallback shows new parsed messages in Scouter's Chat window and uses
 BAR's native editor for typing and autocomplete. To test the compact build with Scouter's versions of those
@@ -217,9 +217,10 @@ source and the rebuilt download together so the raw GitHub link stays current.
   Scouter owns its resizable window, history layout, timestamps, and scrolling.
   The external Chat window keeps blur off. Older BAR builds use the Scouter
   history panel with BAR’s native editor.
-- [x] **Unit Details** — BAR owns hover and selection cards. Scouter supplies
-  the resizable window, card placement and styling, and keeps blur off. Older
-  BAR builds retain the native Unit Details widget.
+- [x] **Unit Details** — Scouter uses BAR's public Lua API for hover and
+  selected-unit stats. Multi-unit selections show total metal, energy and build
+  power, with clickable groups by unit type. The shared shell handles positioning,
+  resizing and settings with blur off.
 
 - [x] **Clear Map Markers** — Scouter draws the toolbar eraser and uses BAR's
   marker clearing command and effects hook. Ctrl-click toggles continuous

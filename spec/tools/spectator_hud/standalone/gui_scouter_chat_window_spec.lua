@@ -113,6 +113,9 @@ describe("Scouter Chat window", function()
 		assert.is_nil(host)
 
 		local processor, stockHidden, stockInputHistory = nil, false, true
+		local stockAnchor, nativeLayouts = nil, 0
+		local topbar = {}
+		env.WG.topbar = topbar
 		env.WG.chat = {
 			getHide = function() return stockHidden end,
 			setHide = function(value) stockHidden = value end,
@@ -120,6 +123,16 @@ describe("Scouter Chat window", function()
 			setChatInputHistory = function(value) stockInputHistory = value end,
 			addChatProcessor = function(_, callback) processor = callback end,
 			removeChatProcessor = function() processor = nil end,
+			getFontsize = function() return 1 end,
+			setFontsize = function(size)
+				assert.equals(1, size)
+				nativeLayouts = nativeLayouts + 1
+				local anchor = env.WG.topbar.GetPosition()
+				stockAnchor = { anchor[1], anchor[2] }
+			end,
+			getMaxLines = function() return 5 end,
+			getMaxConsoleLines = function() return 2 end,
+			isInputActive = function() return true end,
 		}
 		widget:Initialize()
 		assert.is_true(stockHidden)
@@ -128,6 +141,16 @@ describe("Scouter Chat window", function()
 		processor(90, 1, "Player", "", "Ignored chat", nil, true)
 		messages = {}
 		widget:DrawScreen()
+		assert.equals(topbar, env.WG.topbar)
+		assert.equals(1, nativeLayouts)
+		assert.equals(left, stockAnchor[1])
+		assert.is_true(widget.snapBounds.bottom < widget.snapBounds.hitBottom)
+		widget:DrawScreen()
+		assert.equals(1, nativeLayouts)
+		widget:SetConfigData({ scouterWindow = { x = 0.17, y = 0.76, width = 440, height = 180 } })
+		widget:DrawScreen()
+		assert.equals(2, nativeLayouts)
+		assert.equals(170, stockAnchor[1])
 		assert.is_true(messages["Stock chat"])
 		assert.is_nil(messages["Ignored chat"])
 		assert.equals(false, widget:GetConfigData().stockDisplay.hidden)

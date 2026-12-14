@@ -17,7 +17,8 @@ const sourceFiles = [
 	"panels/music_window.lua.inc",
 	"panels/player_camera.lua.inc",
 	"panels/clear_markers.lua.inc",
-	// Unit Details supplies the shell around BAR's unit card.
+	// Unit Details draws a compact card inside the shared shell.
+	"panels/unit_details/card.lua.inc",
 	"panels/unit_details/window.lua.inc",
 	// Chat renders history in Scouter and delegates input to BAR.
 	"panels/chat/window.lua.inc",

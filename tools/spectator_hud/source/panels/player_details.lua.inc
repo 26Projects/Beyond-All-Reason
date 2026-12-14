@@ -698,6 +698,7 @@ function widget:MousePress(x, y, button)
 		local hit = playerHitAt(x, y)
 		if hit and not hit.army then
 			if hit.lab then expanded[hit.lab], dirty = expanded[hit.lab] == false, true
+			elseif hit.cell.option and WG.scouterUnitWindow then WG.scouterUnitWindow.PreviewUnitDef(hit.cell.def)
 			elseif hit.cell.units then Spring.SelectUnitArray(hit.cell.units)
 			elseif hit.cell.unit then Spring.SelectUnitArray({ hit.cell.unit }) end
 		end

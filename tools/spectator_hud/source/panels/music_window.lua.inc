@@ -212,6 +212,11 @@ local function layoutMusicControls()
 
 end
 
+local function stockMusic()
+	local music = WG.music
+	if music and not music.SetExternalToolbar then return music end
+end
+
 local function updatePosition()
 	local width, height = Spring.GetViewGeometry()
 	vsy = height
@@ -224,8 +229,14 @@ local function updatePosition()
 	end
 	local w = math.min(width, math.max(210, musicWindow.width) * scale)
 	local h = math.min(height, (musicWindow.height or 26) * scale)
-	local size = S.scaledFontSize(w / scale, h / scale, 280, 26, 11)
-	scale = math.min(scale * size / 11, w / 210, h / 22)
+	if stockMusic() then
+		-- Leave a strip below the native toolbar for the resize grips.
+		scale = math.min(h / (widgetHeight + 6), w / 230)
+		h = mathCeil(widgetHeight * scale) + mathCeil(6 * scale)
+	else
+		local size = S.scaledFontSize(w / scale, h / scale, 280, 26, 11)
+		scale = math.min(scale * size / 11, w / 210, h / 22)
+	end
 	musicWindow.scale, musicWindow.toolbarScale = scale, scale
 	if not musicShell.place(musicWindow, width, height, w, h, h, 0) then return false end
 	local changed = left ~= musicWindow.left or right ~= musicWindow.right or top ~= musicWindow.top
@@ -241,11 +252,13 @@ local function musicPosition()
 end
 
 function widget:GetStockDock()
-	if not WG.music or WG.music.SetExternalToolbar then return end
+	if not stockMusic() then return end
 	local dock = musicWindow.stockDock
 	if not updatePosition() then return dock end
-	if not dock or dock[1] ~= bottom or dock[2] ~= left or dock[4] ~= right or dock[5] ~= widgetScale then
-		dock = { bottom, left, bottom, right, widgetScale }
+	local dockBottom = bottom + mathCeil(6 * widgetScale)
+	local dockLeft = left + (right - left) * 0.06
+	if not dock or dock[1] ~= dockBottom or dock[2] ~= dockLeft or dock[4] ~= right or dock[5] ~= widgetScale then
+		dock = { dockBottom, dockLeft, dockBottom, right, widgetScale }
 		musicWindow.stockDock = dock
 	end
 	return dock
@@ -260,9 +273,17 @@ function widget:Update()
 	connectBackend()
 end
 
-function widget:IsAbove(x, y)
-	if not backend or not showGUI or not backend.GetShowGui() or not updatePosition() then return false end
+local function overMusic(x, y)
+	local music = backend or stockMusic()
+	if not music or not showGUI or not music.GetShowGui or not music.GetShowGui() or not updatePosition() then return false end
 	return x >= left and x <= right and y >= bottom and y <= top
+end
+
+function widget:IsAbove(x, y)
+	if not overMusic(x, y) then return false end
+	if backend then return true end
+	local dock = self:GetStockDock()
+	return x < dock[2] or (y < dock[1] and S.cornerDirection(x, y, left, bottom, right, widgetScale) ~= nil)
 end
 
 function widget:GetTooltip(x, y)
@@ -274,7 +295,32 @@ local function paintBackground(element, x1, y1, x2, y2)
 	element(x1, y1, x2, y2, 1, 0, 0, 1, 1, 1, 0, 1)
 end
 
+local function drawWindowGrips(self)
+	S.recordWindow(self, left, bottom, right, top, bottom)
+	S.drawCornerGrips(left, bottom, right, widgetScale)
+	gl.Texture(false); gl.Color(0.65, 0.67, 0.7, 0.8)
+	for i = 1, 3 do
+		gl.Rect(left + 3 * widgetScale, (bottom + top) / 2 + (i * 3 - 6) * widgetScale,
+			left + 9 * widgetScale, (bottom + top) / 2 + (i * 3 - 5) * widgetScale)
+	end
+	gl.Color(1, 1, 1, 1)
+end
+
 function widget:DrawScreen()
+	if not backend then
+		local music = stockMusic()
+		if showGUI and music and music.GetShowGui and music.GetShowGui() then
+			local dock = self:GetStockDock()
+			if dock then
+				gl.Texture(false)
+				gl.Color(0.15, 0.16, 0.17, 0.9)
+				gl.Rect(left, bottom, dock[2], top)
+				gl.Rect(dock[2], bottom, right, dock[1])
+				drawWindowGrips(self)
+			end
+		end
+		return
+	end
 	if not backend or not showGUI or not backend.GetShowGui() or not updatePosition() then return end
 	font = WG.fonts.getFont()
 	local draw = WG.FlowUI.Draw
@@ -302,14 +348,7 @@ function widget:DrawScreen()
 	S.cachedPaint(self.paintCache, "musicControls", drawContent, buttons.playpause, buttons.musicvolume[5], buttons.volume[5],
 		playing, playingTrack, mouseover, draggingSlider, UiSlider, UiSliderKnob)
 	drawScrollingTrackName()
-	S.recordWindow(self, left, bottom, right, top, bottom)
-	S.drawCornerGrips(left, bottom, right, widgetScale)
-	gl.Texture(false); gl.Color(0.65, 0.67, 0.7, 0.8)
-	for i = 1, 3 do
-		gl.Rect(left + 3 * widgetScale, (bottom + top) / 2 + (i * 3 - 6) * widgetScale,
-			left + 9 * widgetScale, (bottom + top) / 2 + (i * 3 - 5) * widgetScale)
-	end
-	gl.Color(1, 1, 1, 1)
+	drawWindowGrips(self)
 end
 
 local function overButton(rect, x, y, margin)
@@ -322,12 +361,20 @@ local function moveFader(x)
 end
 
 function widget:MousePress(x, y, button)
-	if not self:IsAbove(x, y) then return false end
-	if button == 1 and S.cornerDirection(x, y, left, bottom, right, widgetScale) then
+	if not overMusic(x, y) then return false end
+	local dock = not backend and self:GetStockDock()
+	if button == 1 and (not dock or y < dock[1]) and S.cornerDirection(x, y, left, bottom, right, widgetScale) then
 		local width = Spring.GetViewGeometry()
 		local baseScale = math.min(Spring.GetConfigFloat("ui_scale", 1), width / 240)
 		musicShell.beginResize(musicWindow, x, y, (top - bottom) / baseScale, baseScale)
 		return true
+	end
+	if not backend then
+		if button == 3 or (button == 1 and x < dock[2]) then
+			musicShell.beginDrag(musicWindow, x, y)
+			return true
+		end
+		return false
 	end
 	if not buttons.playpause then return false end
 	if button == 3 or (button == 1 and (x <= left + 12 * widgetScale or x >= buttons.volume[3] + 4 * widgetScale)) then

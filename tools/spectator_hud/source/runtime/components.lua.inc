@@ -1,6 +1,7 @@
 S.nativeWidgets = {
 	gui_spectator_hud = "Spectator HUD",
 	gui_ecostats = "Ecostats",
+	gui_info = "Info",
 	gui_top_bar = "Top Bar",
 	gui_converter_usage = "Converter Usage",
 	gui_clearmapmarks = "Clearmapmarks button",
