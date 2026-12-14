@@ -2,6 +2,21 @@
 
 ## Scouter Standalone
 
+### Which build to install and test
+
+The file in `standalone/` is the compact GitHub download. On stock BAR it
+uses native Unit Details, Catching Up, Vote, map-marker, music, and Player-TV
+controls when the native Scouter integration APIs are unavailable. The stock
+Chat fallback shows new parsed messages in Scouter's Chat window and uses
+BAR's native editor for typing and autocomplete. To test the compact build with Scouter's versions of those
+windows and controls, run the matching game source from this branch.
+
+The older local compatibility widget bundles more of that behavior in
+one file. A LuaUI reload loads whichever file is installed in BAR's data
+folder. Record which artifact, game build, and native fallbacks were
+active when taking profiler readings. Compare the installed file hash
+against the generated download before attaching results to a release.
+
 ### 1.1 — Performance Overhaul
 
 Scouter reuses unchanged roster drawing, Player Details icons and badges,
@@ -75,6 +90,12 @@ source and the rebuilt download together so the raw GitHub link stays current.
 
 #### 1. Functionality and regression checks
 
+- [x] **Scouter Chat in the stock BAR download** — Reuse native parsed messages
+  in Scouter's Chat window without bundling BAR's chat implementation.
+- [ ] Verify the stock Chat panel, native editor, scrolling, and off-state
+  restoration in game using the release artifact. The stock fallback only
+  collects messages received after Scouter attaches.
+
 - [x] **Team Armies interface** — Give Teams and Players dedicated buttons and
   keep both side selectors and their open lists inside Adjust UI.
 - [x] **Team Armies heading** — Remove the comparison heading in both modes and its
@@ -114,6 +135,12 @@ source and the rebuilt download together so the raw GitHub link stays current.
   pause, and resume in a short replay.
 
 #### 2. Performance measurements
+
+- [x] Load the exact compact GitHub artifact in a stock BAR replay. The log
+  confirms Scouter loaded, took over Replay Controls, and retained the native
+  widget fallbacks.
+- [ ] Verify the compact artifact's visible panels and on/off button in stock
+  BAR, then test full integration with the matching branch game source.
 
 - [ ] **Intermittent usage spikes** — In-game readings fluctuate from 3–5% CPU
   and roughly 400 kB–1 MB/s of allocations to 8–12% CPU and sometimes over 2 MB/s.
@@ -188,7 +215,8 @@ source and the rebuilt download together so the raw GitHub link stays current.
   blur off. Older BAR builds keep the stock Vote interface.
 - [x] **Chat** — BAR owns message handling, input, autocomplete, and emoji.
   Scouter owns its resizable window, history layout, timestamps, and scrolling.
-  The external Chat window keeps blur off. Older BAR builds keep stock Chat.
+  The external Chat window keeps blur off. Older BAR builds use the Scouter
+  history panel with BAR’s native editor.
 - [x] **Unit Details** — BAR owns hover and selection cards. Scouter supplies
   the resizable window, card placement and styling, and keeps blur off. Older
   BAR builds retain the native Unit Details widget.

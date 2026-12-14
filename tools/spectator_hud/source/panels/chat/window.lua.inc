@@ -1,7 +1,16 @@
+function S.restoreStockChatDisplay(display)
+	local chat = WG.chat
+	if not (display and chat and chat.setHide) then return false end
+	chat.setHide(display.hidden)
+	if display.inputHistory ~= nil and chat.setChatInputHistory then chat.setChatInputHistory(display.inputHistory) end
+	return true
+end
+
 S.factories.chat = function(widget)
 local ChatEmoji
 local state = {}
 local font, backend, legacyHistory
+local chatAPI, stockDisplay
 local inputArea = {}
 local inputLayout = { area = inputArea }
 local host = { PlacePopup = S.minimapPopupOffset }
@@ -20,17 +29,55 @@ function host.OpenInput()
 	return true, draft
 end
 
+local function attachStockChat(chat)
+	if not (chat.addChatProcessor and chat.removeChatProcessor and chat.getHide and chat.setHide) then return end
+	local history = {}
+	local processor = "Scouter_Spectator"
+	stockDisplay = stockDisplay or { hidden = chat.getHide() }
+	if chat.setChatInputHistory and stockDisplay.inputHistory == nil and chat.getChatInputHistory then
+		stockDisplay.inputHistory = chat.getChatInputHistory()
+	end
+	chat.setHide(true)
+	if stockDisplay.inputHistory ~= nil then chat.setChatInputHistory(false) end
+	chat.addChatProcessor(processor, function(frame, _, name, coloredName, message, _, ignored)
+		if message and message ~= "" and not ignored then
+			history[#history + 1] = { gameFrame = frame, playerName = name, playerNameText = coloredName ~= "" and coloredName or nil, text = message }
+			if #history > 200 then table.remove(history, 1) end
+			state.uiDirty = true
+		end
+		return message
+	end)
+	local function noop() end
+	return {
+		stock = true,
+		GetHistory = function() return history end,
+		GetInputState = function() return false, false, false, 0 end,
+		UpdateInput = noop, DrawInput = noop, MouseMove = noop, MouseRelease = noop,
+		SetHost = function()
+			chat.removeChatProcessor(processor)
+			if WG.chat == chat then S.restoreStockChatDisplay(stockDisplay) end
+			stockDisplay = nil
+		end,
+	}
+end
+
 local function connectBackend()
-	local chat = WG.chat and WG.chat.ExternalWindow
-	if chat == backend then return end
-	backend = chat
+	local chat = WG.chat
+	if chat == chatAPI then return end
+	if backend and (backend.stock or (chatAPI and WG.chat == chatAPI)) then backend.SetHost(nil) end
+	chatAPI = chat
+	backend = chat and (chat.ExternalWindow or attachStockChat(chat))
 	if backend then
 		ChatEmoji = ChatEmoji or require("luaui/Include/chat_emoji")
-		backend.SetHost(host)
+		if not backend.stock then
+			if S.restoreStockChatDisplay(stockDisplay) then stockDisplay = nil end
+			backend.SetHost(host)
+		end
 		if legacyHistory and backend.ImportHistory then
 			backend.ImportHistory(legacyHistory)
 			legacyHistory = nil
 		end
+		state.scouterWindow.source, state.scouterWindow.console = nil, false
 		state.uiDirty = true
 	end
 end
@@ -44,8 +91,8 @@ function widget:Update()
 end
 
 function widget:Shutdown()
-	if backend and WG.chat and WG.chat.ExternalWindow == backend then backend.SetHost(nil) end
-	backend = nil
+	if backend and (backend.stock or WG.chat == chatAPI) then backend.SetHost(nil) end
+	backend, chatAPI = nil, nil
 end
 
 local chatShell = S.windowShell
@@ -232,7 +279,7 @@ function widget:GetTooltip(x, y)
 	if y >= window.header then
 		if x >= window.right - 134 * window.toolbarScale and x <= window.right - 86 * window.toolbarScale then return window.hidden and "Show chat" or "Hide chat" end
 		if x >= window.right - 76 * window.toolbarScale and x <= window.right - 2 * window.toolbarScale then return window.adjusting and "Close UI adjustments" or "Adjust chat opacity and timestamps" end
-		if x >= window.right - 220 * window.toolbarScale and x <= window.right - 144 * window.toolbarScale then return "Switch between chat messages and console output" end
+		if not backend.stock and x >= window.right - 220 * window.toolbarScale and x <= window.right - 144 * window.toolbarScale then return "Switch between chat messages and console output" end
 		return "Drag to move chat"
 	end
 	return "Scroll for chat history"
@@ -275,11 +322,13 @@ function widget:DrawScreen()
 	gl.Color(1, 1, 1, 1)
 	chatShell.drawBackground(window, true)
 	chatShell.drawButton(window, draw, true, chatButtonColor)
-	chatShell.drawHeaderButton(window, draw, 220, 144, chatButtonColor)
+	if not backend.stock then chatShell.drawHeaderButton(window, draw, 220, 144, chatButtonColor) end
 	chatShell.drawButton(window, draw, false, chatButtonColor)
 	chatShell.drawHeading(window, chatHeader, font)
-	state.scouterUiText(window.console and "Console" or "Messages", window.right - 182 * toolbarScale,
+	if not backend.stock then
+		state.scouterUiText(window.console and "Console" or "Messages", window.right - 182 * toolbarScale,
 		window.top - 17 * toolbarScale, S.headerTextSize(toolbarScale, 10) * toolbarScale, "oc")
+	end
 	local scale = window.scale
 	if not window.hidden then
 	S.cachedPaint(self.paintCache, "chatRows", state.scouterPaintRows, window, font, scale,
@@ -339,7 +388,7 @@ function widget:MousePress(x, y, button)
 	if not overWindow then return false end
 	if button ~= 1 then return true end
 	if y >= window.header then
-		if x >= window.right - 220 * window.toolbarScale and x <= window.right - 144 * window.toolbarScale then
+		if not backend.stock and x >= window.right - 220 * window.toolbarScale and x <= window.right - 144 * window.toolbarScale then
 			window.console, window.source, window.offset, window.followLatest = not window.console, nil, 0, true
 		else chatShell.pressHeader(window, x, y, 2) end
 	elseif window.scroller and x >= window.scroller.px and x <= window.scroller.sx
@@ -391,6 +440,7 @@ end
 
 function widget:GetConfigData()
 	local config = legacyHistory or {}
+	config.stockDisplay = stockDisplay
 	config.scouterWindow = { x = state.scouterWindow.x, y = state.scouterWindow.y,
 		width = state.scouterWindow.width, height = state.scouterWindow.height,
 		transparency = 1 - state.scouterWindow.opacity, showTimestamps = state.scouterWindow.showTimestamps, hideBody = state.scouterWindow.hidden,
@@ -399,6 +449,7 @@ function widget:GetConfigData()
 end
 
 function widget:SetConfigData(config)
+	if not backend and type(config.stockDisplay) == "table" then stockDisplay = config.stockDisplay end
 	if not backend and (config.orgLines or config.orgLinesPacked or config.inputHistory) then
 		legacyHistory = {
 			orgLines = config.orgLines, orgLinesPacked = config.orgLinesPacked, gameID = config.gameID,

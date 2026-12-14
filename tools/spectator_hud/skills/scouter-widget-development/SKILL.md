@@ -5,6 +5,26 @@ description: Develop, refactor, profile, or install the Scouter Spectator LuaUI 
 
 # Scouter Spectator Widget Development
 
+## Test the deployable artifact
+
+- Use the exact widget intended for deployment in normal local play and
+  verification. Before interpreting a live result, compare the installed file's
+  hash with the generated or published artifact and confirm BAR loaded it.
+  For a published build, record the branch and commit or GitHub blob SHA.
+- Verify the supporting BAR game build and native APIs too. Test the deployed
+  file on its supported stock BAR build and with the matching branch source
+  for branch-only integrations. Record which native fallbacks were active.
+  A log entry confirms loading. Visual behavior, input, and performance each
+  need evidence from their own checks.
+- Flag a mismatch as soon as it is found. Explain the installed and intended
+  builds, why they differ, which features or fallbacks differ, and which test
+  results still apply. Include the resolution plan and any user decision that
+  affects it. Repeat the distinction in the handoff so it is visible later.
+- If testing the deployed artifact is blocked, report the exact blocker and
+  leave verification open. A legacy copy, local-only port, or diagnostic build
+  can isolate an issue, but its results do not verify the deployed artifact.
+  Keep a verified recovery copy before changing the installed file.
+
 ## Scope and ownership
 
 - Treat Scouter as an unsynced LuaUI widget running inside BAR and Recoil. Full game source is useful for understanding the native interface. The task and available runtime determine which files and APIs can change.

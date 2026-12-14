@@ -6,7 +6,7 @@ describe("Scouter Chat window", function()
 		local source = file:read("*a")
 		file:close()
 		local helpers = assert(source:match("(S%.drawEpoch = 0.-)S%.model ="))
-		local chat = assert(source:match("(S%.factories%.chat = .-return widget%s+end)"))
+		local chat = assert(source:match("(function S%.restoreStockChatDisplay.-S%.factories%.chat = .-return widget%s+end)"))
 		local function noop() end
 		local printed, messages, opacityX = {}, {}, nil
 		local font = {
@@ -39,6 +39,7 @@ describe("Scouter Chat window", function()
 			require = function()
 				return {
 					WordWrapRichText = function(values) return values end,
+					GetRichTextWidth = function(value) return #value end,
 					DrawRichText = function(_, value) messages[value:sub(5)] = true end,
 				}
 			end,
@@ -110,5 +111,29 @@ describe("Scouter Chat window", function()
 		assert.equals(1, widget:GetConfigData().scouterWindow.transparency)
 		widget:Shutdown()
 		assert.is_nil(host)
+
+		local processor, stockHidden, stockInputHistory = nil, false, true
+		env.WG.chat = {
+			getHide = function() return stockHidden end,
+			setHide = function(value) stockHidden = value end,
+			getChatInputHistory = function() return stockInputHistory end,
+			setChatInputHistory = function(value) stockInputHistory = value end,
+			addChatProcessor = function(_, callback) processor = callback end,
+			removeChatProcessor = function() processor = nil end,
+		}
+		widget:Initialize()
+		assert.is_true(stockHidden)
+		assert.is_false(stockInputHistory)
+		assert.equals("Stock chat", processor(60, 1, "Player", "", "Stock chat"))
+		processor(90, 1, "Player", "", "Ignored chat", nil, true)
+		messages = {}
+		widget:DrawScreen()
+		assert.is_true(messages["Stock chat"])
+		assert.is_nil(messages["Ignored chat"])
+		assert.equals(false, widget:GetConfigData().stockDisplay.hidden)
+		widget:Shutdown()
+		assert.is_false(stockHidden)
+		assert.is_true(stockInputHistory)
+		assert.is_nil(processor)
 	end)
 end)

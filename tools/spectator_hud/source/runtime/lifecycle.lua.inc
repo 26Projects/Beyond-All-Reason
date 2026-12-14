@@ -161,7 +161,11 @@ end
 
 function S.tickTakeover()
 	if not S.wantsTakeover() then
-		if S.phase == "active" then S.reloadRequested = true end
+		if S.phase == "active" then
+			S.reloadRequested = true
+		elseif S.saved.chat and S.restoreStockChatDisplay(S.saved.chat.stockDisplay) then
+			S.saved.chat.stockDisplay = nil
+		end
 		return
 	end
 	if S.phase == "idle" then
