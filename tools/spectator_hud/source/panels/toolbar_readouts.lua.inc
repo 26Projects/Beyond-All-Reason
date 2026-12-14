@@ -7,7 +7,7 @@ local function toolbarReadout(section, text)
 end
 
 function S.paintToolbarReadout(text, font, top, left, bottom, right, scale)
-	local size = math.min(11 * scale, (right - left - 8 * scale) / math.max(1, font:GetTextWidth(text)))
+	local size = math.min(12 * scale, (right - left - 8 * scale) / math.max(1, font:GetTextWidth(text)))
 	gl.Color(1, 1, 1, 1)
 	font:Begin()
 	font:SetTextColor(1, 1, 1, 1)
@@ -40,7 +40,7 @@ S.factories.clock = function(widget)
 		if elapsed >= 1 then
 			elapsed = 0
 			local seconds = math.floor(frame / Game.gameSpeed)
-			text = string.format("%d:%02d   x%.2f   fps %d   %s",
+			text = string.format("%d:%02d  x%.2f  fps %d  %s",
 				math.floor(seconds / 60), seconds % 60, speed, math.floor(Spring.GetFPS()), os.date("%H:%M"))
 		end
 	end

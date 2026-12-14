@@ -45,7 +45,9 @@ description: Develop, refactor, profile, or install the Scouter Spectator LuaUI 
 - Reuse the shared FlowUI-based shell and the existing panel hierarchy. Use the
   dark, translucent panel body and compact title bar with the title at left
   and Hide/Show and Adjust UI at right. Match header and button scaling
-  across panels at the same height. Keep the title bar visible when body
+  across panels at the same height, using the shared compact toolbar scale
+  independently of content font size. Only Scouter may reserve a second toolbar
+  row when needed. Keep the title bar visible when body
   opacity reaches zero, and keep background blur off.
 - Scale text, toolbar controls, and functional icons with the window. Check
   compact and wide sizes, including both orientations where supported. Keep

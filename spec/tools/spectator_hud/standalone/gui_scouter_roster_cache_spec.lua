@@ -72,5 +72,25 @@ describe("Scouter roster drawing", function()
 		layout.paintDirty = true
 		layout.drawCachedRoster()
 		assert.equals(4, builds)
+
+		layout.toolbarScale, layout.toolbarBottom = 1, 400
+		env.adjusting, env.verticalY, env.boldY, env.left = true, 100, 200, 0
+		env.overAdjust = function() return false end
+		env.toggleHit = function(_, y, row, column) return y == row and column == 1 end
+		local controls = assert(source:match("(local function handlePanelControls.-)function widget:MousePress"))
+		local handle = setfenv(assert(loadstring(controls .. "\nreturn handlePanelControls")), env)()
+		layout.drawRoster = function()
+			return layout.showValues and { player.army, player.focus } or { "values hidden" }
+		end
+		handle(0, 178)
+		assert.is_false(layout.showValues)
+		assert.is_true(layout.paintDirty)
+		layout.drawCachedRoster()
+		assert.equals(5, builds)
+		assert.same({ "values hidden" }, painted)
+		handle(0, 178)
+		layout.drawCachedRoster()
+		assert.equals(6, builds)
+		assert.same({ 52, "Arming" }, painted)
 	end)
 end)

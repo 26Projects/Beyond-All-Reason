@@ -329,9 +329,8 @@ function S.minimapFreeViewport(width, height, panelWidth, panelHeight)
 	return bestLeft, bestBottom, bestWidth, bestHeight
 end
 
-function S.toolbarScale(scale, fontSize, baseSize, width, controlsWidth)
-	local factor = math.min(1.5, math.max(0.8, fontSize / baseSize))
-	return math.min(scale * factor, width / controlsWidth)
+function S.toolbarScale(scale, _fontSize, _baseSize, width, controlsWidth)
+	return math.min(scale * 0.8, width / controlsWidth)
 end
 
 function S.limitPanelResize(width, height, minWidth, minHeight, currentWidth, currentHeight,
@@ -369,7 +368,7 @@ function S.headerTextSize(toolbarScale, nominalSize)
 		S.headerTextEpoch = S.drawEpoch
 	end
 	local reference = S.headerReferenceScale or toolbarScale
-	return nominalSize * math.min(1.2, reference / toolbarScale)
+	return (nominalSize + 1) * math.min(1.2, reference / toolbarScale)
 end
 
 function S.cachedPaint(cache, key, painter, ...)
@@ -455,7 +454,7 @@ function S.drawFontSlider(key, left, y, scale, automaticSize)
 	font:SetTextColor(1, 1, 1, 1)
 	font:SetOutlineColor(0, 0, 0, 1)
 	font:Print(label, left + 8 * scale, y - 3 * scale,
-		math.min(10, 86 / math.max(1, font:GetTextWidth(label))) * scale, "o")
+		S.windowShell.adjustTextSize() * scale, "o")
 	font:End()
 end
 
@@ -483,6 +482,10 @@ local function paintShellButton(font, text, x, y, size, maxWidth)
 end
 
 S.windowShell = {}
+
+function S.windowShell.adjustTextSize()
+	return 12
+end
 
 function S.windowShell.setOrientation(window, vertical, defaultWidth, defaultHeight)
 	window.orientationSizes[window.vertical and "vertical" or "horizontal"] = { width = window.width, height = window.height }
@@ -574,14 +577,15 @@ function S.windowShell.drawSliders(window, key, fontSliderY, knobHeight, scale)
 end
 
 local function boldBounds(window, width, scale)
-	local left = window.left + 162 * scale
-	return left, window.controlsTop - 25 * scale, left + width * scale, window.controlsTop - 3 * scale
+	local left = window.left + (window.boldLeft or 162) * scale
+	local center = window.controlsTop - (window.boldDrop or 61) * scale
+	return left, center - 11 * scale, left + width * scale, center + 11 * scale
 end
 
 function S.windowShell.drawBold(window, draw, label, width, scale)
 	local left, bottom, right, top = boldBounds(window, width, scale)
 	if draw and draw.Button then draw.Button(left, bottom, right, top) end
-	label(window.bold and "Bold On" or "Bold Off", (left + right) / 2, top - 15 * scale, 10, "oc")
+	label(window.bold and "Bold On" or "Bold Off", (left + right) / 2, top - 15 * scale, S.windowShell.adjustTextSize(), "oc")
 end
 
 function S.windowShell.overBold(window, x, y, width, scale)
@@ -659,13 +663,13 @@ function S.windowShell.drawHeading(window, options, font)
 	font:SetTextColor(1, 1, 1, 1)
 	local y = window.top - options.titleDrop * scale
 	local buttonY = window.top - (options.buttonDrop or options.titleDrop) * scale
-	local buttonSize = (options.fitButtons and 10 or S.headerTextSize(scale, 10)) * scale
+	local buttonSize = S.headerTextSize(scale, 10) * scale
 	if options.drawTitle then
 		options.drawTitle(font, window.left + 8 * scale, y, scale)
 	else
 		local title = options.titleKey and BAR.I18N("ui.scouter." .. options.titleKey, { default = options.title }) or options.title
 		local titleWidth = options.titleWidth and options.titleWidth * scale or window.right - window.left - 146 * scale
-		local titleSize = options.titleKey and math.min(12 * scale, titleWidth / math.max(1, font:GetTextWidth(title)))
+		local titleSize = options.titleKey and math.min(S.headerTextSize(scale, 12) * scale, titleWidth / math.max(1, font:GetTextWidth(title)))
 			or S.headerTextSize(scale, 12) * scale
 		font:Print(title, window.left + 8 * scale, y, titleSize, "o")
 	end
@@ -673,7 +677,7 @@ function S.windowShell.drawHeading(window, options, font)
 		window.right - 39 * scale, buttonY, buttonSize, options.fitButtons and 68 * scale)
 	if window.adjusting and options.opacityLabelDrop then
 		local opacityLabel = BAR.I18N("ui.scouter.opacity", { default = "Opacity" })
-		local size = options.fitButtons and math.min(10, 86 / math.max(1, font:GetTextWidth(opacityLabel))) or 10
+		local size = S.windowShell.adjustTextSize()
 		font:Print(opacityLabel, window.left + 8 * scale, window.header - options.opacityLabelDrop * scale, size * scale, "o")
 	end
 	local visibility = window.hidden and "Show" or "Hide"
@@ -1159,7 +1163,7 @@ local connectionLevels = {
 }
 local rowLayout = { height = 20, headerHeight = 41, baseline = 57, headerBaseline = 38, scroll = { offset = 0, maximum = 0 } }
 rowLayout.showResources, rowLayout.showValues, rowLayout.showFocus = true, true, true
-rowLayout.adjustHeight = 188
+rowLayout.adjustHeight = 236
 rowLayout.actionHits = {}
 rowLayout.paintDirty = true
 rowLayout.display, rowLayout.missingCenters = {}, {}
@@ -1789,7 +1793,7 @@ local function layoutGeometry(width, height, uiScale, viewLeft, viewBottom, scre
 		and math.min(width, 1366) * math.min(1, scaleMultiplier) / math.min(math.max(0.4, uiScale * scaleMultiplier), width / panelWidth) or 0
 	local readoutBreakpoint = 950 + (S.tidalOutput and S.tidalReadoutWidth or 0)
 	local readoutsNeedRow = vertical or math.max(panelWidth, extraWidth) < readoutBreakpoint * toolbarFactor
-	headerExtra = (not vertical and 4 or 0) + (readoutsNeedRow and (vertical and 28 or 22) * toolbarFactor or 0)
+	headerExtra = 2 * toolbarFactor + (readoutsNeedRow and (vertical and 28 or 22) * toolbarFactor or 0)
 	controlsHeight = headerExtra + 22 * (toolbarFactor - 1)
 	scale = math.min(math.max(0.4, uiScale * scaleMultiplier),
 		width / (panelWidth + (vertical and 20 or 0)), height / (rowLayout.headerHeight + controlsHeight + cameraSpace + 28))
@@ -1869,13 +1873,12 @@ local function layoutGeometry(width, height, uiScale, viewLeft, viewBottom, scre
 	rosterWindow.left, rosterWindow.bottom, rosterWindow.right, rosterWindow.top = left, bottom, right, top
 	rosterWindow.header, rosterWindow.toolbarScale = rowLayout.toolbarBottom, rowLayout.toolbarScale
 	layoutHeaderSlots()
-	toggleLeft, transparencyY = left + 94 * rowLayout.toolbarScale, rowLayout.toolbarBottom - 152 * rowLayout.toolbarScale
-	verticalY = rowLayout.toolbarBottom - 38 * rowLayout.toolbarScale
+	toggleLeft, transparencyY = left + 114 * rowLayout.toolbarScale, rowLayout.toolbarBottom - 13 * rowLayout.toolbarScale
+	verticalY = rowLayout.toolbarBottom - 61 * rowLayout.toolbarScale
 	boldY = verticalY - 22 * rowLayout.toolbarScale
 	rowLayout.layoutButtonLeft = left + math.min((right - left) / 2, 180 * rowLayout.toolbarScale) + 8 * rowLayout.toolbarScale
 	rowLayout.layoutButtonRight = math.min(right - 4 * rowLayout.toolbarScale, rowLayout.layoutButtonLeft + 128 * rowLayout.toolbarScale)
-	local midpoint = (rowLayout.layoutButtonLeft + rowLayout.layoutButtonRight) / 2
-	rowLayout.resetButtonRight, rowLayout.saveButtonLeft = midpoint - 2 * rowLayout.toolbarScale, midpoint + 2 * rowLayout.toolbarScale
+	rowLayout.resetButtonRight, rowLayout.saveButtonLeft = rowLayout.layoutButtonRight, left + 8 * rowLayout.toolbarScale
 
 	return true
 end
@@ -1939,8 +1942,8 @@ local function drawOpacitySlider()
 	local y = transparencyY
 	local opacity = 1 - transparency
 	color(0.9, 0.93, 0.96, 1)
-	printControlText("Opacity", left + 8 * toolbarScale, y - 3 * toolbarScale, 10)
-	printControlText(math.floor(opacity * 100 + 0.5) .. "%", sliderRight + 8 * toolbarScale, y - 3 * toolbarScale, 10)
+	printControlText("Opacity", left + 8 * toolbarScale, y - 3 * toolbarScale, shell.adjustTextSize())
+	printControlText(math.floor(opacity * 100 + 0.5) .. "%", sliderRight + 8 * toolbarScale, y - 3 * toolbarScale, shell.adjustTextSize())
 	local knobX = sliderLeft + (sliderRight - sliderLeft) * opacity
 	local draw = WG.FlowUI and WG.FlowUI.Draw
 	if draw and draw.Slider and draw.SliderKnob then
@@ -1983,7 +1986,7 @@ local function drawToggle(label, value, y, column)
 	local offset = toggleColumnOffset(column)
 	local x1 = toggleLeft + offset
 	color(0.9, 0.93, 0.96, 1)
-	printControlText(label, left + 8 * toolbarScale + offset, y - 3 * toolbarScale, 10)
+	printControlText(label, left + 8 * toolbarScale + offset, y - 3 * toolbarScale, shell.adjustTextSize())
 	local draw = WG.FlowUI and WG.FlowUI.Draw
 	if draw and draw.Toggle then
 		local mx, my = Spring.GetMouseState()
@@ -2001,7 +2004,7 @@ local function drawLayoutButton(label, y, buttonLeft, buttonRight)
 	if draw and draw.Button then
 		draw.Button(buttonLeft, y - 9 * toolbarScale, buttonRight, y + 9 * toolbarScale)
 	end
-	local size = math.min(10, (buttonRight - buttonLeft - 8 * toolbarScale) / (toolbarScale * math.max(1, measureText(label))))
+	local size = shell.adjustTextSize()
 	printControlText(label, (buttonLeft + buttonRight) / 2, y - 3 * toolbarScale, size, "oc")
 end
 
@@ -2031,7 +2034,7 @@ local function drawLayoutActions()
 				leftColumn and middle - 3 * toolbarScale or rightEdge, entry[1])
 		end
 	else
-		local y = rowLayout.toolbarBottom - 176 * toolbarScale
+		local y = rowLayout.toolbarBottom - 221 * toolbarScale
 		local first = left + 8 * toolbarScale
 		local width = math.min(104 * toolbarScale, (right - first - 8 * toolbarScale) / 3)
 		button(BAR.I18N("ui.scouter.layout_windows", { default = "Windows" }), y, first, first + width - 4 * toolbarScale, "windows")
@@ -2409,14 +2412,14 @@ function widget:DrawScreen()
 			if not rowLayout.windowControls then
 				drawOpacitySlider()
 				drawLayoutButton(BAR.I18N("ui.scouter.reset_layout", { default = "Reset Layout" }),
-					rowLayout.toolbarBottom - 14 * toolbarScale, rowLayout.layoutButtonLeft, rowLayout.resetButtonRight)
+					rowLayout.toolbarBottom - 173 * toolbarScale, rowLayout.layoutButtonLeft, rowLayout.resetButtonRight)
 				local saved = S.layoutDefaultSavedUntil and os.clock() < S.layoutDefaultSavedUntil
 				local saveLabel = saved and BAR.I18N("ui.scouter.layout_default_saved", { default = "Saved" })
 					or BAR.I18N("ui.scouter.save_layout_default", { default = "Save as Default" })
-				drawLayoutButton(saveLabel, rowLayout.toolbarBottom - 14 * toolbarScale, rowLayout.saveButtonLeft, rowLayout.layoutButtonRight)
+				drawLayoutButton(saveLabel, rowLayout.toolbarBottom - 197 * toolbarScale, rowLayout.saveButtonLeft, rowLayout.layoutButtonRight)
 				drawToggle("Vertical", vertical, verticalY, 1)
 				local nameLabel = BAR.I18N("ui.scouter.player_names_" .. rowLayout.nameMode:lower(), { default = "Names: " .. rowLayout.nameMode })
-				drawLayoutButton(nameLabel, verticalY, rowLayout.layoutButtonLeft, rowLayout.layoutButtonRight)
+				drawLayoutButton(nameLabel, rowLayout.toolbarBottom - 173 * toolbarScale, left + 8 * toolbarScale, left + 138 * toolbarScale)
 				drawToggle("Bold", bold, boldY, 1)
 				drawToggle(BAR.I18N("ui.scouter.roster_resources", { default = "Resource bars" }), rowLayout.showResources, boldY, 2)
 				local statsY = boldY - 22 * toolbarScale
@@ -2427,7 +2430,7 @@ function widget:DrawScreen()
 				drawToggle(BAR.I18N("ui.scouter.roster_flag", { default = "Flag" }), rowLayout.identity.flag, identityY, 2)
 				drawToggle(BAR.I18N("ui.scouter.roster_rank", { default = "Chevron" }), rowLayout.identity.rank, identityY - 22 * toolbarScale, 1)
 				drawToggle(BAR.I18N("ui.scouter.roster_skill", { default = "OpenSkill" }), rowLayout.identity.skill, identityY - 22 * toolbarScale, 2)
-				S.drawFontSlider("core", left, rowLayout.toolbarBottom - 174 * toolbarScale, toolbarScale, fontSize)
+				S.drawFontSlider("core", left, rowLayout.toolbarBottom - 37 * toolbarScale, toolbarScale, fontSize)
 			end
 
 		end
@@ -2455,13 +2458,15 @@ function widget:GetTooltip(x, y)
 	if toggleHit(x, y, verticalY, 1) then
 		return "Vertical stacks the teams in one list. Turn it off to view teams side by side."
 	end
-	if adjusting and math.abs(y - verticalY) <= 9 * toolbarScale and x >= rowLayout.layoutButtonLeft and x <= rowLayout.layoutButtonRight then
+	if adjusting and math.abs(y - (rowLayout.toolbarBottom - 173 * toolbarScale)) <= 9 * toolbarScale and x >= left + 8 * toolbarScale and x <= left + 138 * toolbarScale then
 		return BAR.I18N("ui.scouter.player_names_hint", { default = "Cycle between full names, short names, and team-color squares." })
 	end
-	if adjusting and math.abs(y - (rowLayout.toolbarBottom - 14 * toolbarScale)) <= 9 * toolbarScale then
+	if adjusting and math.abs(y - (rowLayout.toolbarBottom - 173 * toolbarScale)) <= 9 * toolbarScale then
 		if x >= rowLayout.layoutButtonLeft and x <= rowLayout.resetButtonRight then
 			return BAR.I18N("ui.scouter.reset_layout_hint", { default = "Restore the default layout for this resolution." })
-		elseif x >= rowLayout.saveButtonLeft and x <= rowLayout.layoutButtonRight then
+		end
+	elseif adjusting and math.abs(y - (rowLayout.toolbarBottom - 197 * toolbarScale)) <= 9 * toolbarScale then
+		if x >= rowLayout.saveButtonLeft and x <= rowLayout.layoutButtonRight then
 			return BAR.I18N("ui.scouter.save_layout_default_hint", { default = "Save this window arrangement as the default for this resolution." })
 		end
 	end
@@ -2524,7 +2529,7 @@ local function handlePanelControls(x, y)
 	if toggleHit(x, y, verticalY, 1) then
 		vertical, page, rowLayout.scroll.offset = not vertical, 1, 0
 		layout()
-	elseif adjusting and math.abs(y - verticalY) <= 9 * toolbarScale and x >= rowLayout.layoutButtonLeft and x <= rowLayout.layoutButtonRight then
+	elseif adjusting and math.abs(y - (rowLayout.toolbarBottom - 173 * toolbarScale)) <= 9 * toolbarScale and x >= left + 8 * toolbarScale and x <= left + 138 * toolbarScale then
 		local mode = rowLayout.nameMode
 		rowLayout.nameModes[vertical and "vertical" or "horizontal"] = mode == "Full" and "Short" or mode == "Short" and "Color" or "Full"
 		layout()
@@ -2535,6 +2540,7 @@ local function handlePanelControls(x, y)
 		layoutCache.width = nil
 	elseif toggleHit(x, y, boldY - 22 * toolbarScale, 1) then
 		rowLayout.showValues = not rowLayout.showValues
+		rowLayout.paintDirty = true
 	elseif toggleHit(x, y, boldY - 22 * toolbarScale, 2) then
 		rowLayout.showFocus = not rowLayout.showFocus
 		layoutCache.width = nil
@@ -2550,9 +2556,9 @@ local function handlePanelControls(x, y)
 	elseif toggleHit(x, y, boldY - 66 * toolbarScale, 2) then
 		rowLayout.identity.skill = not rowLayout.identity.skill
 		layoutCache.width = nil
-	elseif adjusting and math.abs(y - (rowLayout.toolbarBottom - 14 * toolbarScale)) <= 9 * toolbarScale and x >= rowLayout.layoutButtonLeft and x <= rowLayout.resetButtonRight then
+	elseif adjusting and math.abs(y - (rowLayout.toolbarBottom - 173 * toolbarScale)) <= 9 * toolbarScale and x >= rowLayout.layoutButtonLeft and x <= rowLayout.resetButtonRight then
 		S.resetResolutionLayout()
-	elseif adjusting and math.abs(y - (rowLayout.toolbarBottom - 14 * toolbarScale)) <= 9 * toolbarScale and x >= rowLayout.saveButtonLeft and x <= rowLayout.layoutButtonRight then
+	elseif adjusting and math.abs(y - (rowLayout.toolbarBottom - 197 * toolbarScale)) <= 9 * toolbarScale and x >= rowLayout.saveButtonLeft and x <= rowLayout.layoutButtonRight then
 		S.saveDefaultLayout()
 	elseif overOpacitySlider(x, y) then
 		transparencyDragging = true
@@ -2756,7 +2762,7 @@ local function toolbarReadout(section, text)
 end
 
 function S.paintToolbarReadout(text, font, top, left, bottom, right, scale)
-	local size = math.min(11 * scale, (right - left - 8 * scale) / math.max(1, font:GetTextWidth(text)))
+	local size = math.min(12 * scale, (right - left - 8 * scale) / math.max(1, font:GetTextWidth(text)))
 	gl.Color(1, 1, 1, 1)
 	font:Begin()
 	font:SetTextColor(1, 1, 1, 1)
@@ -2789,7 +2795,7 @@ S.factories.clock = function(widget)
 		if elapsed >= 1 then
 			elapsed = 0
 			local seconds = math.floor(frame / Game.gameSpeed)
-			text = string.format("%d:%02d   x%.2f   fps %d   %s",
+			text = string.format("%d:%02d  x%.2f  fps %d  %s",
 				math.floor(seconds / 60), seconds % 60, speed, math.floor(Spring.GetFPS()), os.date("%H:%M"))
 		end
 	end
@@ -3716,7 +3722,7 @@ local function layoutUnitWindow()
 	unitWindow.controlsTop = unitWindow.header
 	unitWindow.controlsBottom = unitWindow.header - adjustHeight
 	shell.adjustBounds(unitWindow, fade, unitWindow.adjustScale)
-	unitWindow.fadeY = unitWindow.controlsBottom + 34 * unitWindow.adjustScale
+	unitWindow.fadeY = unitWindow.controlsTop - 13 * unitWindow.adjustScale
 
 	return { unitWindow.top, unitWindow.left, unitWindow.bottom, unitWindow.right, unitWindow.scale }
 end
@@ -3756,12 +3762,11 @@ local function drawUnitAdjust(label)
 	if unitWindow.adjusting then
 		gl.Texture(false); gl.Color(1, 1, 1, 1)
 		draw.Element(unitWindow.left, unitWindow.controlsBottom, unitWindow.right, unitWindow.controlsTop, 1, 1, 1, 1)
-		if draw.Button then
-			draw.Button(unitWindow.left + 162 * scale, unitWindow.controlsTop - 25 * scale, unitWindow.left + 242 * scale, unitWindow.controlsTop - 3 * scale)
-		end
-		label("Opacity", unitWindow.left + 8 * scale, unitWindow.fadeY - 4 * scale, 10 * scale / unitWindow.toolbarScale)
-		label(unitWindow.bold and "Bold On" or "Bold Off", unitWindow.left + 202 * scale, unitWindow.controlsTop - 18 * scale, 10 * scale / unitWindow.toolbarScale, "oc")
-		shell.drawSliders(unitWindow, "info", unitWindow.controlsBottom + 12 * scale, 4, scale)
+		label("Opacity", unitWindow.left + 8 * scale, unitWindow.fadeY - 4 * scale, shell.adjustTextSize() * scale / unitWindow.toolbarScale)
+		shell.drawSliders(unitWindow, "info", unitWindow.controlsTop - 37 * scale, 4, scale)
+		shell.drawBold(unitWindow, draw, function(value, x, y, size, align)
+			label(value, x, y, shell.adjustTextSize() * scale / unitWindow.toolbarScale, align)
+		end, 80, scale)
 	end
 	gl.Color(1, 1, 1, 1)
 end
@@ -9416,10 +9421,10 @@ function state.scouterDrawAdjust()
 		draw.Button(window.left + 8 * scale, window.controlsTop - 73 * scale, window.left + 98 * scale, window.controlsTop - 53 * scale)
 		draw.Button(window.left + 110 * scale, window.controlsTop - 73 * scale, window.left + 198 * scale, window.controlsTop - 53 * scale)
 	end
-	state.scouterUiText((window.showTimestamps and "\255\160\245\170" or "\255\170\170\170") .. "Time Stamps", window.left + 250 * scale, window.controlsTop - 67 * scale, 10 * scale, "oc")
-	state.scouterUiText("Opacity", window.left + 8 * scale, window.controlsTop - 17 * scale, 9 * scale, "o")
-	state.scouterUiText(window.bold and "Bold On" or "Bold Off", window.left + 154 * scale, window.controlsTop - 67 * scale, 10 * scale, "oc")
-	state.scouterUiText("Names: " .. window.nameMode, window.left + 53 * scale, window.controlsTop - 67 * scale, 10 * scale, "oc")
+	state.scouterUiText((window.showTimestamps and "\255\160\245\170" or "\255\170\170\170") .. "Time Stamps", window.left + 250 * scale, window.controlsTop - 67 * scale, chatShell.adjustTextSize() * scale, "oc")
+	state.scouterUiText("Opacity", window.left + 8 * scale, window.controlsTop - 17 * scale, chatShell.adjustTextSize() * scale, "o")
+	state.scouterUiText(window.bold and "Bold On" or "Bold Off", window.left + 154 * scale, window.controlsTop - 67 * scale, chatShell.adjustTextSize() * scale, "oc")
+	state.scouterUiText("Names: " .. window.nameMode, window.left + 53 * scale, window.controlsTop - 67 * scale, chatShell.adjustTextSize() * scale, "oc")
 	chatShell.drawSliders(window, "chat", window.controlsTop - 37 * scale, 4)
 	gl.Color(1, 1, 1, 1)
 end
@@ -9737,14 +9742,14 @@ function widget:DrawScreen()
 	font:Begin()
 	font:SetTextColor(1, 1, 1, 1)
 	font:SetOutlineColor(0, 0, 0, 1)
-	font:Print(string.format("%.1f", wind), x + 40 * scale, mid - 4 * scale, 13 * scale, "oc")
-	font:Print(tostring(Game.windMin or 0), x + 64 * scale, t - 9 * scale, 8 * scale, "or")
-	font:Print(tostring(Game.windMax or 0), x + 64 * scale, b + 3 * scale, 8 * scale, "or")
+	font:Print(string.format("%.1f", wind), x + 40 * scale, mid - 4 * scale, 14 * scale, "oc")
+	font:Print(tostring(Game.windMin or 0), x + 64 * scale, t - 9 * scale, 9 * scale, "or")
+	font:Print(tostring(Game.windMax or 0), x + 64 * scale, b + 3 * scale, 9 * scale, "or")
 	if area.tidalLeft then
-		font:Print(tidalText, area.tidalLeft + 27 * scale, mid - 4 * scale, 12 * scale, "oc")
+		font:Print(tidalText, area.tidalLeft + 27 * scale, mid - 4 * scale, 13 * scale, "oc")
 	end
-	font:Print("\255\90\255\90" .. allied, area.commanderLeft + 24 * scale, mid + scale, 9 * scale, "o")
-	font:Print("\255\255\100\100" .. enemy, area.commanderLeft + 24 * scale, b + 2 * scale, 9 * scale, "o")
+	font:Print("\255\90\255\90" .. allied, area.commanderLeft + 24 * scale, mid + scale, 10 * scale, "o")
+	font:Print("\255\255\100\100" .. enemy, area.commanderLeft + 24 * scale, b + 2 * scale, 10 * scale, "o")
 	font:End()
 	font:SetTextColor(1, 1, 1, 1)
 	gl.Color(1, 1, 1, 1)
@@ -10052,6 +10057,7 @@ window.showLabels = true
 window.vertical = true
 window.orientationSizes = {}
 local domainOrder = { "Land", "Air", "Sea" }
+window.boldDrop = 85
 local shell = S.windowShell
 local header = { title = "Team armies", titleDrop = 17, buttonDrop = 16 }
 local fade = { left = 66, width = 80, drop = 14 }
@@ -10101,7 +10107,7 @@ function drawText.metricLabel(value, x, y, size, options)
 end
 
 function drawText.toolbarLabel(value, x, y, size, options)
-	drawText.queue(value, x, y, size * window.toolbarScale, options)
+	drawText.queue(value, x, y, S.windowShell.adjustTextSize() * window.toolbarScale, options)
 end
 
 local function teamColor(teamID)
@@ -10346,11 +10352,11 @@ end
 local function comparisonControl(x, y)
 	local left, top, rowScale, scale = comparisonBounds()
 	local column, row = (x - left) / rowScale, (top - y) / scale
-	if row >= 53 and row <= 75 then
+	if row >= 109 and row <= 131 then
 		if column >= 116 and column <= 198 then return "teams" end
 		if column >= 204 and column <= 286 then return "players" end
 		if not window.comparePlayers and column >= 292 and column <= 446 then return "view" end
-	elseif row >= 79 and row <= 101 then
+	elseif row >= 135 and row <= 157 then
 		if column >= 8 and column <= 224 then return "left" end
 		if column >= 230 and column <= 446 then return "right" end
 	end
@@ -10383,7 +10389,7 @@ local function layout()
 		for _, side in ipairs(sides) do if side.ally ~= other then window.teamChoices[#window.teamChoices + 1] = side end end
 		window.choiceSides, window.choiceOther = sides, other
 	end
-	local adjustHeight = 170 * toolbarScale
+	local adjustHeight = 194 * toolbarScale
 	window.teamMenuRows = math.min(8, #window.teamChoices,
 		math.max(1, math.floor((height - adjustHeight) / (18 * toolbarScale))))
 	window.menuOffset = math.max(0, math.min(window.menuOffset or 0, #window.teamChoices - window.teamMenuRows))
@@ -10394,7 +10400,7 @@ local function layout()
 	if not shell.place(window, width, height, window.w, window.h, visibleHeight, avoidanceHeight, nil, nil, anchorY) then return false end
 	window.controlsTop, window.controlsBottom = window.header, window.top - adjustHeight - window.menuHeight
 	shell.adjustBounds(window, fade)
-	window.fadeY = window.controlsBottom + 34 * toolbarScale
+	window.fadeY = window.controlsTop - 13 * toolbarScale
 	local visibleRows = (window.h - 24 * toolbarScale) / window.scale - 8
 	local contentRows = rows * window.rowHeight
 	local viewport = math.max(1, visibleRows - (not window.vertical and contentRows > visibleRows and 12 or 0))
@@ -10407,7 +10413,7 @@ local function layout()
 	window.multiTeamScale = math.min(toolbarScale, window.w / 454)
 	window.teamMenuLeft = window.left + (window.teamMenu == "left" and 8 or 230) * window.multiTeamScale
 	window.teamMenuRight = window.left + (window.teamMenu == "left" and 224 or 446) * window.multiTeamScale
-	window.teamMenuTop = window.controlsTop - 101 * toolbarScale
+	window.teamMenuTop = window.controlsTop - 157 * toolbarScale
 	local scroller = WG.FlowUI.Scroller
 	if scroller and not window.teamScroller then window.teamScroller = scroller.new(function()
 		return #window.teamChoices * 18 * window.toolbarScale, window.menuOffset * 18 * window.toolbarScale, #window.teamChoices - window.teamMenuRows
@@ -10462,14 +10468,14 @@ local function drawAdjust(label, font)
 		gl.Texture(false); gl.Color(1, 1, 1, 1)
 		draw.Element(window.left, window.controlsBottom, window.right, window.controlsTop, 1, 1, 1, 1)
 		if draw.Button then
-			draw.Button(window.left + 218 * scale, window.controlsTop - 25 * scale, window.left + 282 * scale, window.controlsTop - 3 * scale)
-			draw.Button(window.left + 286 * scale, window.controlsTop - 25 * scale, window.left + 354 * scale, window.controlsTop - 3 * scale)
+			draw.Button(window.left + 218 * scale, window.controlsTop - 96 * scale, window.left + 282 * scale, window.controlsTop - 74 * scale)
+			draw.Button(window.left + 286 * scale, window.controlsTop - 96 * scale, window.left + 354 * scale, window.controlsTop - 74 * scale)
 		end
 		label("Opacity", window.left + 8 * scale, window.fadeY - 4 * scale, 10)
 		shell.drawBold(window, draw, label, 52, scale)
-		label(BAR.I18N(window.showMetrics and "ui.scouter.team_metrics_on" or "ui.scouter.team_metrics_off", { default = window.showMetrics and "Team bars on" or "Team bars off" }), window.left + 320 * scale, window.controlsTop - 18 * scale, 10, "oc")
-		label(BAR.I18N(window.showLabels and "ui.scouter.labels_on" or "ui.scouter.labels_off", { default = window.showLabels and "Labels on" or "Labels off" }), window.left + 250 * scale, window.controlsTop - 18 * scale, 10, "oc")
-		local toggleY = window.controlsTop - 37 * scale
+		label(BAR.I18N(window.showMetrics and "ui.scouter.team_metrics_on" or "ui.scouter.team_metrics_off", { default = window.showMetrics and "Team bars on" or "Team bars off" }), window.left + 320 * scale, window.controlsTop - 89 * scale, 10, "oc")
+		label(BAR.I18N(window.showLabels and "ui.scouter.labels_on" or "ui.scouter.labels_off", { default = window.showLabels and "Labels on" or "Labels off" }), window.left + 250 * scale, window.controlsTop - 89 * scale, 10, "oc")
+		local toggleY = window.controlsTop - 61 * scale
 		label(BAR.I18N("ui.scouter.team_armies_vertical", { default = "Vertical" }), window.left + 8 * scale, toggleY - 3 * scale, 10)
 		shell.drawOrientationToggle(draw, label, window.left + 94 * scale, toggleY, scale, window.vertical)
 		local a, b = selectedPair()
@@ -10478,26 +10484,26 @@ local function drawAdjust(label, font)
 		local function button(first, last, drop, text, selected)
 			local buttonTop = top - drop * scale
 			if draw.Button then draw.Button(left + first * rowScale, buttonTop - 22 * scale, left + last * rowScale, buttonTop) end
-			local size = math.min(10, (last - first - (drop == 79 and 40 or 12)) * rowScale / (scale * math.max(1, font:GetTextWidth(text))))
+			local size = math.min(10, (last - first - (drop == 135 and 40 or 12)) * rowScale / (scale * math.max(1, font:GetTextWidth(text))))
 			label(selected and "\255\165\245\170" .. text or text,
 				left + (first + last) * rowScale / 2, buttonTop - 15 * scale, size, "oc")
 		end
 		local multiTeamLabel = BAR.I18N("ui.scouter.multi_team_tool", { default = "Multi Team Tool" })
-		label(multiTeamLabel, left + 8 * rowScale, top - 68 * scale,
+		label(multiTeamLabel, left + 8 * rowScale, top - 124 * scale,
 			math.min(10, 100 * rowScale / (scale * math.max(1, font:GetTextWidth(multiTeamLabel)))))
-		button(116, 198, 53, BAR.I18N("ui.scouter.comparison_teams", { default = "Teams" }), not window.comparePlayers)
-		button(204, 286, 53, BAR.I18N("ui.scouter.comparison_players", { default = "Players" }), window.comparePlayers)
+		button(116, 198, 109, BAR.I18N("ui.scouter.comparison_teams", { default = "Teams" }), not window.comparePlayers)
+		button(204, 286, 109, BAR.I18N("ui.scouter.comparison_players", { default = "Players" }), window.comparePlayers)
 		if not window.comparePlayers then
-			button(292, 446, 53, allTeams() and "All teams" or "Compare")
+			button(292, 446, 109, allTeams() and "All teams" or "Compare")
 		end
-		button(8, 224, 79, BAR.I18N("ui.scouter.comparison_left", { name = leftName, default = "Left: " .. leftName }), window.teamMenu == "left")
-		button(230, 446, 79, BAR.I18N("ui.scouter.comparison_right", { name = rightName, default = "Right: " .. rightName }), window.teamMenu == "right")
+		button(8, 224, 135, BAR.I18N("ui.scouter.comparison_left", { name = leftName, default = "Left: " .. leftName }), window.teamMenu == "left")
+		button(230, 446, 135, BAR.I18N("ui.scouter.comparison_right", { name = rightName, default = "Right: " .. rightName }), window.teamMenu == "right")
 
-		drawSideColor(a, left + 14 * rowScale, top - 90 * scale, 9 * rowScale)
-		drawSideColor(b, left + 236 * rowScale, top - 90 * scale, 9 * rowScale)
+		drawSideColor(a, left + 14 * rowScale, top - 146 * scale, 9 * rowScale)
+		drawSideColor(b, left + 236 * rowScale, top - 146 * scale, 9 * rowScale)
 
 		drawText.flush()
-		shell.drawSliders(window, "teamArmy", window.controlsBottom + 12 * scale, 4)
+		shell.drawSliders(window, "teamArmy", window.controlsTop - 37 * scale, 4)
 	end
 
 	if window.teamMenu then
@@ -10528,13 +10534,16 @@ end
 function widget:GetTooltip(x, y)
 	if overTeamMenu(x, y) then return BAR.I18N("ui.scouter.comparison_picker_hint", { default = "Choose a side for the comparison. Scroll for more options." }) end
 	if overAdjust(x, y) then
-		if math.abs(y - window.fadeY) <= 8 * window.toolbarScale then return "Team-army background opacity" end
-		if math.abs(y - (window.controlsTop - 37 * window.toolbarScale)) <= 9 * window.toolbarScale then return BAR.I18N("ui.scouter.team_armies_vertical_hint", { default = "Switch between one column and two columns" }) end
-		if y < window.controlsTop - 28 * window.toolbarScale then return "All teams: stacked shares. Compare: choose distinct left and right teams for tug-of-war bars." end
-		if x >= window.left + 286 * window.toolbarScale then return BAR.I18N("ui.scouter.team_metrics", { default = "Team comparison bars" }) end
-		if x >= window.left + 218 * window.toolbarScale then return BAR.I18N("ui.scouter.labels_hint", { default = "Show or hide army and metric labels" }) end
+		local row = (window.controlsTop - y) / window.toolbarScale
+		if math.abs(row - 13) <= 8 then return "Team-army background opacity" end
+		if math.abs(row - 37) <= 8 then return "Select team-army font size" end
+		if math.abs(row - 61) <= 9 then return BAR.I18N("ui.scouter.team_armies_vertical_hint", { default = "Switch between one column and two columns" }) end
 		if shell.overBold(window, x, y, 52, window.toolbarScale) then return "Switch regular/bold team-army fonts" end
-		return "Team-army background opacity"
+		if math.abs(row - 85) <= 11 then
+			if x >= window.left + 286 * window.toolbarScale then return BAR.I18N("ui.scouter.team_metrics", { default = "Team comparison bars" }) end
+			if x >= window.left + 218 * window.toolbarScale then return BAR.I18N("ui.scouter.labels_hint", { default = "Show or hide army and metric labels" }) end
+		end
+		return "All teams: stacked shares. Compare: choose distinct left and right teams for tug-of-war bars."
 	end
 	if y >= window.header and x >= window.adjustLeft and x <= window.adjustRight then return "Open/close team-army UI adjustments" end
 	if y >= window.header then return "Drag to move team armies. Hide/Show keeps the header available." end
@@ -10729,20 +10738,17 @@ function widget:MousePress(x, y, button)
 		elseif control then
 			if control ~= previousMenu then window.teamMenu, window.menuOffset = control, 0 end
 		elseif x >= window.left + 94 * scale and x <= window.left + 130 * scale
-			and math.abs(y - (window.controlsTop - 37 * scale)) <= 9 * scale then
+			and math.abs(y - (window.controlsTop - 61 * scale)) <= 9 * scale then
 			setVertical(not window.vertical)
+		elseif math.abs(y - (window.controlsTop - 85 * scale)) <= 11 * scale then
+			if x >= window.left + 286 * scale and x <= window.left + 354 * scale then
+				window.showMetrics = not window.showMetrics
+				sample()
+			elseif x >= window.left + 218 * scale and x <= window.left + 282 * scale then
+				window.showLabels = not window.showLabels
+			elseif shell.overBold(window, x, y, 52, scale) then window.bold = not window.bold end
 		end
-		if y < window.controlsTop - 28 * scale then
-			layout()
-			return true
-		end
-		if x >= window.left + 286 * window.toolbarScale and x <= window.left + 354 * window.toolbarScale then
-			window.showMetrics = not window.showMetrics
-			sample()
-		elseif x >= window.left + 218 * window.toolbarScale and x <= window.left + 282 * window.toolbarScale then
-			window.showLabels = not window.showLabels
-		elseif shell.overBold(window, x, y, 52, window.toolbarScale) then window.bold = not window.bold
-		end
+		layout()
 		return true
 	end
 	if y >= window.header then
@@ -10835,6 +10841,7 @@ local definitions = S.playerModel.definitions(UnitDefs, S.model.definitions(Unit
 local data, rows, apm, expanded = nil, {}, {}, {}
 local hits, hitCount = {}, 0
 local iconGrid = { cells = {}, count = 0 }
+panel.boldDrop, panel.boldLeft = 109, 8
 local shell = S.windowShell
 local header = { titleDrop = 17, buttonDrop = 16 }
 local fade = { left = 66, width = 80, drop = 13 }
@@ -11066,13 +11073,13 @@ local function layout()
 	panel.heightPixels = requestedHeight
 	panel.adjustScale = math.min(toolbarScale, panel.widthPixels / 360)
 	local visibleHeight = panel.hidden and 24 * toolbarScale or panel.heightPixels
-	local avoidanceHeight = panel.adjusting and 24 * toolbarScale + 98 * panel.adjustScale or 0
+	local avoidanceHeight = panel.adjusting and 24 * toolbarScale + 124 * panel.adjustScale or 0
 	if not shell.place(panel, width, height, panel.widthPixels, panel.heightPixels, visibleHeight, avoidanceHeight) then return false end
 	panel.bottom = panel.top - panel.heightPixels
 	panel.controlsTop = panel.header
-	panel.controlsBottom = panel.header - 98 * panel.adjustScale
+	panel.controlsBottom = panel.header - 124 * panel.adjustScale
 	shell.adjustBounds(panel, fade, panel.adjustScale)
-	panel.fadeY = panel.controlsBottom + 34 * panel.adjustScale
+	panel.fadeY = panel.controlsTop - 13 * panel.adjustScale
 	local available = (panel.heightPixels - 24 * toolbarScale) / panel.scale - 8
 	local hasUnitScrollbar = not panel.vertical and panel.unitScroll.maximum > 0
 	panel.viewport = math.max(1, available - (hasUnitScrollbar and 12 or 0))
@@ -11282,27 +11289,27 @@ local function drawAdjust()
 	local scale, draw = panel.adjustScale, WG.FlowUI and WG.FlowUI.Draw
 	if panel.adjusting then
 		local function label(value, x, y, size, align)
-			text(value, x, y, size * scale / panel.scale, align, true)
+			text(value, x, y, shell.adjustTextSize() * scale / panel.scale, align, true)
 		end
 		gl.Texture(false); gl.Color(1, 1, 1, 1)
 		if draw and draw.Element then draw.Element(panel.left, panel.controlsBottom, panel.right, panel.controlsTop, 1, 1, 1, 1)
 		else gl.Color(0.1, 0.12, 0.14, 1); gl.Rect(panel.left, panel.controlsBottom, panel.right, panel.controlsTop) end
 		if draw and draw.Button then
-			draw.Button(panel.left + 8 * scale, panel.controlsTop - 49 * scale, panel.left + 118 * scale, panel.controlsTop - 29 * scale)
-			draw.Button(panel.left + 126 * scale, panel.controlsTop - 49 * scale, panel.left + 252 * scale, panel.controlsTop - 29 * scale)
-			draw.Button(panel.left + 260 * scale, panel.controlsTop - 49 * scale, panel.left + 354 * scale, panel.controlsTop - 29 * scale)
+			draw.Button(panel.left + 8 * scale, panel.controlsTop - 95 * scale, panel.left + 118 * scale, panel.controlsTop - 75 * scale)
+			draw.Button(panel.left + 126 * scale, panel.controlsTop - 95 * scale, panel.left + 252 * scale, panel.controlsTop - 75 * scale)
+			draw.Button(panel.left + 126 * scale, panel.controlsTop - 119 * scale, panel.left + 252 * scale, panel.controlsTop - 99 * scale)
 		end
 		label("Opacity", panel.left + 8 * scale, panel.fadeY - 4 * scale, 10)
 		shell.drawBold(panel, draw, label, 80, scale)
-		label(panel.showLabs and "Labs On" or "Labs Off", panel.left + 63 * scale, panel.controlsTop - 43 * scale, 10, "oc")
-		label(panel.showUnits and "Total Units On" or "Total Units Off", panel.left + 189 * scale, panel.controlsTop - 43 * scale, 10, "oc")
+		label(panel.showLabs and "Labs On" or "Labs Off", panel.left + 63 * scale, panel.controlsTop - 89 * scale, 10, "oc")
+		label(panel.showUnits and "Total Units On" or "Total Units Off", panel.left + 189 * scale, panel.controlsTop - 89 * scale, 10, "oc")
 		local nameLabel = BAR.I18N("ui.scouter.player_names_" .. panel.nameMode:lower(), { default = "Names: " .. panel.nameMode })
-		label(nameLabel, panel.left + 307 * scale, panel.controlsTop - 43 * scale,
+		label(nameLabel, panel.left + 189 * scale, panel.controlsTop - 113 * scale,
 			math.min(10, 84 / math.max(1, font:GetTextWidth(nameLabel))), "oc")
-		local toggleLeft, toggleY = panel.left + 274 * scale, panel.controlsTop - 17 * scale
+		local toggleLeft, toggleY = panel.left + 8 * scale, panel.controlsTop - 61 * scale
 		label(BAR.I18N("ui.scouter.team_armies_vertical", { default = "Vertical" }), toggleLeft, toggleY - 3 * scale, 10, "o")
-		shell.drawOrientationToggle(draw, label, toggleLeft + 44 * scale, toggleY, scale, panel.vertical)
-		shell.drawSliders(panel, "player", panel.controlsBottom + 12 * scale, 4, scale)
+		shell.drawOrientationToggle(draw, label, toggleLeft + 94 * scale, toggleY, scale, panel.vertical)
+		shell.drawSliders(panel, "player", panel.controlsTop - 37 * scale, 4, scale)
 	end
 	gl.Color(1, 1, 1, 1)
 end
@@ -11469,14 +11476,17 @@ end
 
 function widget:GetTooltip(x, y)
 	if panel.adjusting and x >= panel.left and x <= panel.right and y >= panel.controlsBottom and y <= panel.controlsTop then
-		if y < panel.controlsTop - 26 * panel.adjustScale then
-			if x >= panel.left + 260 * panel.adjustScale then
-				return BAR.I18N("ui.scouter.player_names_hint", { default = "Cycle between full names, short names, and team-color squares." })
-			end
-			return x < panel.left + 122 * panel.adjustScale and "Show/hide labs and production queues" or "Show/hide total unit inventory"
+		local scale = panel.adjustScale
+		if shell.overBold(panel, x, y, 80, scale) then return "Switch between regular and bold player-panel fonts" end
+		local row = (panel.controlsTop - y) / scale
+		local column = (x - panel.left) / scale
+		if row >= 99 and row <= 119 and column >= 126 and column <= 252 then
+			return BAR.I18N("ui.scouter.player_names_hint", { default = "Cycle between full names, short names, and team-color squares." })
+		elseif row >= 75 and row <= 95 then
+			return column < 122 and "Show/hide labs and production queues" or "Show/hide total unit inventory"
+		elseif math.abs(row - 61) <= 9 then
+			return BAR.I18N("ui.scouter.team_armies_vertical_hint", { default = "Switch between one column and two columns" })
 		end
-		if x >= panel.left + 318 * panel.adjustScale then return BAR.I18N("ui.scouter.team_armies_vertical_hint", { default = "Switch between one column and two columns" }) end
-		if shell.overBold(panel, x, y, 80, panel.adjustScale) then return "Switch between regular and bold player-panel fonts" end
 		return "Player-panel opacity: " .. math.floor(panel.opacity * 100 + 0.5) .. "%"
 	end
 	if y >= panel.controlsTop and x >= panel.right - 76 * panel.toolbarScale and x <= panel.right - 2 * panel.toolbarScale then return "Open/close player UI adjustments" end
@@ -11504,15 +11514,16 @@ function widget:MousePress(x, y, button)
 	if panel.adjusting and x >= panel.left and x <= panel.right and y >= panel.controlsBottom and y <= panel.controlsTop then
 		local adjustScale = panel.adjustScale
 		if shell.pressOpacity(panel, x, y, 8, adjustScale) then return true end
-		if y <= panel.controlsTop - 29 * adjustScale and y >= panel.controlsTop - 49 * adjustScale then
-			if x >= panel.left + 8 * adjustScale and x <= panel.left + 118 * adjustScale then panel.showLabs, dirty = not panel.showLabs, true
-			elseif x >= panel.left + 126 * adjustScale and x <= panel.left + 252 * adjustScale then panel.showUnits, dirty = not panel.showUnits, true
-			elseif x >= panel.left + 260 * adjustScale and x <= panel.left + 354 * adjustScale then
-				panel.nameMode = panel.nameMode == "Full" and "Short" or panel.nameMode == "Short" and "Color" or "Full"
-			end
+		local row = (panel.controlsTop - y) / adjustScale
+		local column = (x - panel.left) / adjustScale
+		if row >= 75 and row <= 95 then
+			if column >= 8 and column <= 118 then panel.showLabs, dirty = not panel.showLabs, true
+			elseif column >= 126 and column <= 252 then panel.showUnits, dirty = not panel.showUnits, true end
 			layout()
-		elseif x >= panel.left + 318 * adjustScale and x <= panel.left + 354 * adjustScale
-			and math.abs(y - (panel.controlsTop - 17 * adjustScale)) <= 9 * adjustScale then setPlayerVertical(not panel.vertical)
+		elseif row >= 99 and row <= 119 and column >= 126 and column <= 252 then
+			panel.nameMode = panel.nameMode == "Full" and "Short" or panel.nameMode == "Short" and "Color" or "Full"
+			layout()
+		elseif column >= 102 and column <= 138 and math.abs(row - 61) <= 9 then setPlayerVertical(not panel.vertical)
 		elseif shell.overBold(panel, x, y, 80, adjustScale) then panel.bold, dirty = not panel.bold, true
 		end
 		return true
@@ -11698,10 +11709,10 @@ S.factories.events = function(widget)
 
 	S.attachWindowShell(widget, window, {
 		key = "events", titleKey = "events", title = "Scouter Events",
-		titleDrop = 17, adjustEdge = 2, adjustHeight = 74, fontSliderDrop = 62, opacityLabelDrop = 39,
+		titleDrop = 17, adjustEdge = 2, adjustHeight = 74, fontSliderDrop = 37, opacityLabelDrop = 17,
 		bodyBehindHeader = true, adjustBackground = true, collapseToHeader = true,
 		scrollbar = true, offset = S.eventWindowOffset,
-		fade = { left = 66, width = 80, drop = 35, knobHeight = 4 },
+		fade = { left = 66, width = 80, drop = 13, knobHeight = 4 },
 		resize = { minWidth = 260, minHeight = 120, width = 300, height = 220 },
 		measure = function(width, height)
 			local scale, w, h, size, toolbarScale = headerMetrics(width, height)
@@ -11723,7 +11734,7 @@ S.factories.events = function(widget)
 		local x, y = Spring.GetMouseState()
 		if window.hidden or not self:IsAbove(x, y) or not font then return false end
 		rebuildLines()
-		window.offset = math.max(0, math.min(window.offset + (up and 1 or -1), #window.lines - window.rows))
+		window.offset = math.max(0, math.min(window.offset + (up and -1 or 1), #window.lines - window.rows))
 		return true
 	end
 end
@@ -11793,12 +11804,13 @@ S.factories.replay = function(widget)
 	S.attachWindowShell(widget, window, {
 		key = "replay", titleKey = "replay_controls", title = "Replay Controls",
 		titleDrop = 16, titleWidth = 190, fitButtons = true,
-		adjustEdge = 0, adjustHeight = 74, fontSliderDrop = 62, opacityLabelDrop = 39, resetPosition = true,
-		fade = { left = 66, width = 80, drop = 35, knobHeight = 4, hitHeight = 8 },
+		adjustEdge = 0, adjustHeight = 74, fontSliderDrop = 37, opacityLabelDrop = 17, resetPosition = true,
+		fade = { left = 66, width = 80, drop = 13, knobHeight = 4, hitHeight = 8 },
 		measure = function(width, height)
 			local scale = math.min(Spring.GetConfigFloat("ui_scale", 1), width / 340, height / 190)
-			local content = (window.hidden and 0 or 92) + (window.adjusting and 74 or 0)
-			return scale, 340 * scale, (24 + content) * scale, scale, 12
+			local toolbarScale = S.toolbarScale(scale, 12, 12, 340 * scale, 260)
+			local contentHeight = (window.hidden and 0 or 92 * scale) + (window.adjusting and 74 * toolbarScale or 0)
+			return scale, 340 * scale, 24 * toolbarScale + contentHeight, toolbarScale, 12
 		end,
 		getFont = function()
 			return WG.fonts.getFont(window.bold and "fonts/exo2/Exo2-Bold.ttf" or "fonts/Exo2-Regular.otf")

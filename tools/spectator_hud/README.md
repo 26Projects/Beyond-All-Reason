@@ -20,7 +20,9 @@ against the generated download before attaching results to a release.
 Scouter reuses unchanged roster drawing, Player Details icons and badges,
 visible Chat and Events rows, and shared panel backgrounds. Team Armies batches
 its text and reuses label measurements. Replay preset buttons, roster readouts,
-and the music background also reuse drawing. Late-game FPS validation is pending.
+and the music background also reuse drawing. The user reports late-game FPS
+stayed between 56 and 62 with Scouter both on and off, with no noticeable
+difference. Exact scene, speed, duration and profiler timings were not recorded.
 
 Edit the files in [`source/`](source). Shared window mechanics are in
 `window.lua.inc`, calculation code is in `model/`, and layout presets and
@@ -62,11 +64,25 @@ Use `window.lua.inc` at the root of `source/` for behavior shared by multiple
 panels. Events, Replay Controls, Team Armies, Player Details, Unit Details,
 Chat, and the main Scouter roster use its shared window shell. Music uses the same placement and drag
 controls with its compact playback toolbar.
-Team Resign and Catching Up share minimap placement. Team Resign also uses
-the shared drag controls.
+On stock BAR, Team Resign and Catching Up retain their native placement.
+Optional placement/drag adapters exist for the branch-specific APIs, but custom
+movement is not required or promised for the standalone stock BAR release.
 Each panel supplies its own content and layout rules. If you add or move a
 fragment, update the ordered list in the build script. The fragments share
 locals across file boundaries.
+
+Adjust UI menus group controls from top to bottom: sliders, switches, then
+buttons and selection lists. Opacity and Font size occupy the first two rows.
+Existing button-style toggles, such as Bold, remain in the button group; the
+main roster's switch-style Bold remains with its other switches. Panels without
+a control type omit that group. Drawing, tooltips and pointer bounds follow the
+same positions. This ordering does not change toolbar order or saved settings.
+Title bars use the shared compact scale independently of body font size or
+window dimensions. Only Scouter reserves an additional toolbar row when its
+readouts cannot fit on one row.
+Adjust UI labels and buttons use one shared 12-unit font size. Layout actions
+reserve their own rows rather than reducing individual button fonts. The
+Army/Eco/BP switch invalidates roster drawing immediately when changed.
 
 For a source-only move, build to a temporary file first and run `--check`
 against the existing download. For a behavior change, rebuild the download,
@@ -83,115 +99,127 @@ source and the rebuilt download together so the raw GitHub link stays current.
   replace matching resolution entries. Other profiles are kept, and a profile
   for the current resolution is applied immediately.
 
-### Remaining TODOs
+### Verification status — December 14, 2026
 
-#### 1. Functionality and regression checks
+The current local test build is based on `985d8bd98a` plus the uncommitted
+Adjust UI, title-bar, readability and roster-toggle fixes. It has been rebuilt
+from the source fragments and installed with matching hashes. These local fixes
+are not yet part of the GitHub download. The recent movement experiment for
+Votes/Catching Up was removed without installation.
 
-- [ ] Verify the bundled Chat editor, scrolling, and off-state restoration in
-  game using the release artifact.
+User verification establishes visible behavior on the tested setup. Automated
+assertions establish the paths exercised by those fixtures; neither substitutes
+for a matched performance comparison or an unobserved match event.
 
-- [x] **Team Armies interface** — Give Teams and Players dedicated buttons and
-  keep both side selectors and their open lists inside Adjust UI.
-- [x] **Team Armies heading** — Remove the comparison heading in both modes and its
-  extra row. The patch is installed in the local widget.
-- [ ] Verify the comparison heading is gone in both layouts after reloading LuaUI.
-- [ ] Verify the Team Armies comparison controls and drop-down placement in game
-  in both orientations.
+#### Addressed and verified
 
+- [x] **Single-file stock BAR installation** — Keep the bundled Chat editor.
+  Do not require the branch-only Chat/Info integration APIs or replacement
+  native widget files. Native feature fallbacks remain in place.
+- [x] **Shared window interactions** — The user reports resizing, buttons and
+  displayed information functioning across the windows tested. Do not repeat
+  the complete generic drag/resize/button checklist for every panel.
+- [x] **Adjust UI ordering** — Sliders first, switches next, buttons/selectors
+  last; drawing and pointer bounds follow the revised positions.
+- [x] **Compact title bars** — Use shared sizing independent of body font size.
+  Only Scouter reserves another row when the readouts require it. The user
+  confirmed the larger toolbar text reads better.
+- [x] **Adjust UI readability** — Use a shared larger menu font and give layout
+  actions enough room. The user confirmed the reported readability issue is
+  resolved at the lower resolution used for testing.
+- [x] **Army/Eco/BP switch** — Invalidate cached roster drawing immediately.
+  Regression assertions pass and the user confirmed the switch now works.
+- [x] **Player Details** — The user completed the panel verification pass and
+  reported it looks good. General statistics, sections and interactions are
+  accepted on that tested setup; this is not independent numerical validation.
+- [x] **Team Armies controls implemented** — Teams/Players buttons, paired
+  selectors inside Adjust UI, and removal of the extra comparison heading.
+- [x] **Individual player comparison implemented** — Compare engine team IDs;
+  players sharing control of a team necessarily share those statistics.
+- [x] **Votes and Catching Up information** — The user confirmed correct
+  information display in previous checks.
+- [x] **Votes/Catching Up movement decision** — Leave stock placement and
+  behavior alone. Dragging, resizing and custom fixed placement are excluded
+  from the stock single-file release checklist. Do not bundle duplicate native
+  controllers just to provide movement.
+- [x] **Automated local checks** — 26 standalone assertion cases pass, including
+  menu geometry and immediate roster-toggle repaint. Lua 5.1 compilation and
+  source-to-release assembly checks pass. This is not the full pinned Busted,
+  formatting or type-checking suite.
 
-- [x] **Catching Up and votes** — Add fallback placement above bottom-docked
-  Team Armies. Verify in Lua that Catching Up clears on completion and that
-  native vote buttons send the expected commands across consecutive votes.
-- [ ] Verify Catching Up through completion during a live rejoin with Team
-  Armies docked at the bottom. Check the vote and Team Resign overlays when
-  they next appear in game.
-- [ ] **Minimap and shared windows** — Check initial placement and click priority
-  with live PiP enabled and disabled. Verify manual drag overlap, resizing, and
-  font controls where supported.
-- [ ] **Roster and Team Armies** — Smoke-test both layouts, scrolling, roster
-  toggles, team and player comparisons, and labels.
-- [x] **Player Details color cleanup** — Keep labels and values white, with the
-  player color in the title and summary markers and Focus colors next to durations.
-- [x] Verify Player Details summary and Focus markers in the vertical layout
-  during a live spectator match after LuaUI reload.
-- [ ] Verify Player Details markers and spacing in the horizontal layout.
-- [ ] **Player Details and Unit Details** — Switch players, scroll and click
-  unit icons, and verify hover and selected unit cards update.
-- [ ] **Chat and Events** — Check timestamps, emoji, and scroll position during
-  a resize. Verify Events history scrolling and that first geo, fusion, and AFUS
-  appear once per player in game.
-- [x] **Power milestone colors** — Verify distinct geo, fusion, and AFUS colors
-  in Lua and install the milestone tracker and colors in the local widget.
-- [x] Format player names in milestone fallback text, repair older saved
-  placeholder text, and show the unit name when available.
-- [ ] Verify names, units, and all three colors in the live Events panel.
-- [ ] **Music and Replay Controls** — Verify track updates and exercise speed,
-  pause, and resume in a short replay.
+- [x] **Events wheel direction** — Wheel down browses older entries and wheel up
+  returns toward newest entries, matching the vertical scrollbar. Regression
+  assertions pass; user visual confirmation of this fix remains pending.
 
-#### 2. Performance measurements
+#### Remaining release checks
 
-- [x] Load the exact compact GitHub artifact in a stock BAR replay. The log
-  confirms Scouter loaded, took over Replay Controls, and retained the native
-  widget fallbacks.
-- [ ] Verify the compact artifact's visible panels and on/off button in stock
-  BAR, then test full integration with the matching branch game source.
+- [ ] **Per-panel calculation Info** — Add an Info button to the buttons section
+  of Adjust UI for panels with bars or calculated statistics. Explain what each
+  bar measures, its units, how its values and percentages are calculated, and
+  what its colors and comparison markers mean. Cover Team Armies metrics,
+  stacked/pair/player comparisons, Player Details energy and army composition,
+  and Focus duration bars; explain Scouter's Army/Eco/BP and Focus estimates as
+  relevant. Include refresh/analysis periods and visibility limitations. Keep
+  the explanation readable and scrollable, with an obvious way to close it,
+  and verify it against the actual calculation code. Preserve the existing
+  sliders → switches → buttons ordering.
+- [ ] **Takeover and restoration** — Check on/off/on with the current local
+  artifact. Confirm stock panels return, Chat accepts input, and Scouter resumes
+  without duplicate panels or messages. Earlier results do not certify the
+  final artifact after later changes.
+- [ ] **Match events** — Observe lab starts/completions, commander death,
+  self-destruct/resurrection, and first geo/fusion/AFUS milestones when they
+  naturally occur. Reload mid-match and verify no duplicate or lost history.
+- [ ] **Multi-team edge cases** — Check stacked shares, team/player pairs,
+  dropdown choices, recent losses and eliminated-alliance ordering in an actual
+  multi-alliance match. General window checks do not establish these cases.
+- [ ] **Native feature actions** — Confirm music playback/faders and camera
+  following on stock BAR; exercise Replay Controls in a replay. Only test the
+  features Scouter exposes on that game build. Stock fallback is acceptable.
+- [ ] **Persistence and transfer** — Reload and change resolutions; verify saved
+  settings and layouts. Export/import layouts and check custom defaults. At least
+  spot-check the 1366x768, 1920x1080 and 3440x1440 layouts; lower-resolution UI
+  readability has user confirmation, but all presets are not certified yet.
+- [ ] **Clean installation** — Test the exact single downloadable file in stock
+  BAR without branch-specific native files or old Scouter overrides.
+- [ ] **Package the local fixes** — Review and commit the source, regression
+  fixtures and rebuilt artifact together, then verify the installed/downloaded
+  copy against that commit. Do not commit or push without user authorization.
 
-- [ ] **Intermittent usage spikes** — In-game readings fluctuate from 3–5% CPU
-  and roughly 400 kB–1 MB/s of allocations to 8–12% CPU and sometimes over 2 MB/s.
-  One screenshot captured 8.7% CPU and 1855 kB/s. Compare Widget Selector
-  **Show data** readings in both ranges and note the visible panels and pointer
-  location to identify which callbacks account for the change.
-  The swings repeat rhythmically. Two captures showed 7.4% CPU at 654 kB/s and
-  9.2% CPU at 2336 kB/s. Time several cycles with a fixed camera and pointer,
-  then compare the interval with scheduled refreshes and cache rebuilds.
-- [x] Extend `/scouterprofile` with per-panel Update and GameFrame totals,
-  peak duration, and mean spacing between calls taking at least 1 ms.
-- [ ] Capture an updated `/scouterprofile` report while the cycling is visible.
-- [ ] **Live pointer and allocations** — Move the pointer across panels away
-  from the Scouter switch. Capture natural IsAbove calls and use Widget Selector
-  for allocation rates. Measure roster overlays separately from cached rows.
-- [ ] **Late-game comparison, when a replay is already running** — At a slowdown,
-  record replay time and speed. Keep the camera fixed, sample FPS for 10–15 seconds
-  each with Scouter on, off, and back on, and save the profiler screenshot.
+#### Performance — late-game user check passed
 
-#### 3. Cleanup and follow-ups
+- [x] Implement cached roster rows, visible Chat/Events rows, Player Details
+  graphics, Team Armies bars, shared backgrounds and idle-state reductions.
+  Historical measurements and their limitations are retained below.
+- [x] Add `/scouterprofile` reporting for draw/hit paths and Update/GameFrame
+  totals, peaks and slow-call spacing.
+- [x] **Late-game on/off FPS check** — On December 14 the user reported both
+  Scouter-on and Scouter-off FPS stayed between 56 and 62, with no noticeable
+  difference. This passes the practical late-game FPS sanity check on that
+  tested setup. Exact scene, playback speed, duration and frame-time/profiler
+  samples were not recorded; the result does not establish zero overhead or
+  a precise percentage difference.
+- [ ] **Optional detailed benchmark** — If more precise evidence is needed,
+  hold replay time, speed, camera, resolution and panel arrangement consistent
+  for an on/off/on capture with FPS/frame times and profiler output. No further
+  optimization is required solely on the basis of the older FPS report.
+- [ ] **Conditional spike follow-up** — If the previously reported CPU/allocation
+  cycles remain visible, capture them with the current artifact. Earlier
+  screenshots do not establish a current regression, and allocation throughput
+  alone is not proof of a memory leak.
+- [ ] **Optional live pointer profile** — Include natural pointer movement across
+  panels in any detailed capture; fixed probes do not cover all hit-test behavior.
 
-- [ ] **Compare individual players across teams** — Let each side pick a
-  player within a specific team in multi-team matches such as 4v4v4v4.
-  Show team affiliation and distinguish player stats from shared team stats.
-- [ ] **Team Armies horizontal wrapping** — Let team entries wrap in horizontal
-  mode. Verify in game with many teams, narrow and wide windows, and resizing.
+#### Optional follow-ups, not release blockers
 
-- [x] **Adjust UI** — Share font and opacity slider drawing and use the same
-  Bold bounds for drawing and clicks in Player Details and Team Armies.
-- [x] Group Opacity and Font size in Adjust UI, and add Bold to Events and
-  Replay Controls. Music and timer windows keep their existing interfaces.
-- [ ] Verify the grouped Adjust UI controls in game at narrow and wide panel sizes.
-- [x] **Default layout fallback** — Verify the three presets against the saved
-  defaults and use the closest preset for panels missing from a saved layout.
-- [ ] Visually check the 1366 × 768, 1920 × 1080, and 3440 × 1440 presets in game.
-- [ ] **Target the measured bottleneck** — If pregame remains slow, split roster row
-  and toolbar rebuild measurements. If roster overlays or match-data scans are
-  costly, reduce their work while preserving Focus and army-loss sampling. Repeat
-  the affected panel's checks with full graphics and compare draw time and allocations.
-- [ ] **Conditional improvements** — If drag or resize spikes, measure an outline
-  preview. Consider an optional Performance mode if the matched replay still shows
-  a substantial gap.
-
-#### 4. Low-priority concepts
-
-##### Spec Chatter
-
-- [ ] Explore a spectator window for predictions posted
-  through chat, such as `!sc <player> is going to build an AFUS`. Consider
-  letting spectators vote Yes or No or react to a prediction in another way.
-
-##### Golden Cow Farmer integration
-
-- [ ] Reuse the golden reward icons and
-  place each category icon beside its first-place player in the Scouter roster.
-  Show the cow icons when one player leads all three categories. Limit Scouter
-  to these leader icons and leave out the separate displays and per-player stat tracking.
+- [ ] Team Armies wrapping improvements for unusually large horizontal layouts,
+  if real matches show content cannot be reached through the existing scrolling.
+- [ ] Additional team-affiliation/shared-control labeling in player comparisons.
+- [ ] More source consolidation only where measured duplication warrants it.
+  Do not trade away stock BAR compatibility or verified behavior for file size.
+- [ ] Further performance changes only after identifying a remaining bottleneck.
+- [ ] Spec Chatter predictions and reactions.
+- [ ] Golden Cow leader icons in the Scouter roster; Cow Farmer remains separate.
 
 ### Completed code compaction
 
@@ -201,12 +229,12 @@ source and the rebuilt download together so the raw GitHub link stays current.
   Player View, Player Camera, and TV using the toolbar API in
   `luaui/Widgets/camera_player_tv.lua`. Older BAR builds retain the native
   Player-TV controls.
-- [x] **Catching Up** — BAR owns catch-up tracking and drawing. Scouter supplies
-  the placement, preserves the bottom-docked Team Armies fallback, and keeps
-  blur off. Older BAR builds keep their stock Catching Up window.
+- [x] **Catching Up** — BAR owns catch-up tracking and drawing. Stock BAR keeps
+  its native window and placement. The development-branch adapter remains
+  optional and is not required for release.
 - [x] **Vote interface** — BAR owns Team Resign and other vote state, drawing,
-  and buttons. Scouter supplies placement, dragging, and snapping, and keeps
-  blur off. Older BAR builds keep the stock Vote interface.
+  and buttons. Stock BAR keeps its native window and placement. The branch-only
+  placement/drag adapter is optional; custom movement is out of scope.
 - [x] **Chat** — Scouter bundles BAR's editor, autocomplete and emoji in its
   resizable Chat window with timestamps and scrolling. Blur stays off.
 - [x] **Unit Details** — Scouter uses BAR's public Lua API for hover and

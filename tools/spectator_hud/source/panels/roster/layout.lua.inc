@@ -185,7 +185,7 @@ local function layoutGeometry(width, height, uiScale, viewLeft, viewBottom, scre
 		and math.min(width, 1366) * math.min(1, scaleMultiplier) / math.min(math.max(0.4, uiScale * scaleMultiplier), width / panelWidth) or 0
 	local readoutBreakpoint = 950 + (S.tidalOutput and S.tidalReadoutWidth or 0)
 	local readoutsNeedRow = vertical or math.max(panelWidth, extraWidth) < readoutBreakpoint * toolbarFactor
-	headerExtra = (not vertical and 4 or 0) + (readoutsNeedRow and (vertical and 28 or 22) * toolbarFactor or 0)
+	headerExtra = 2 * toolbarFactor + (readoutsNeedRow and (vertical and 28 or 22) * toolbarFactor or 0)
 	controlsHeight = headerExtra + 22 * (toolbarFactor - 1)
 	scale = math.min(math.max(0.4, uiScale * scaleMultiplier),
 		width / (panelWidth + (vertical and 20 or 0)), height / (rowLayout.headerHeight + controlsHeight + cameraSpace + 28))
@@ -265,13 +265,12 @@ local function layoutGeometry(width, height, uiScale, viewLeft, viewBottom, scre
 	rosterWindow.left, rosterWindow.bottom, rosterWindow.right, rosterWindow.top = left, bottom, right, top
 	rosterWindow.header, rosterWindow.toolbarScale = rowLayout.toolbarBottom, rowLayout.toolbarScale
 	layoutHeaderSlots()
-	toggleLeft, transparencyY = left + 94 * rowLayout.toolbarScale, rowLayout.toolbarBottom - 152 * rowLayout.toolbarScale
-	verticalY = rowLayout.toolbarBottom - 38 * rowLayout.toolbarScale
+	toggleLeft, transparencyY = left + 114 * rowLayout.toolbarScale, rowLayout.toolbarBottom - 13 * rowLayout.toolbarScale
+	verticalY = rowLayout.toolbarBottom - 61 * rowLayout.toolbarScale
 	boldY = verticalY - 22 * rowLayout.toolbarScale
 	rowLayout.layoutButtonLeft = left + math.min((right - left) / 2, 180 * rowLayout.toolbarScale) + 8 * rowLayout.toolbarScale
 	rowLayout.layoutButtonRight = math.min(right - 4 * rowLayout.toolbarScale, rowLayout.layoutButtonLeft + 128 * rowLayout.toolbarScale)
-	local midpoint = (rowLayout.layoutButtonLeft + rowLayout.layoutButtonRight) / 2
-	rowLayout.resetButtonRight, rowLayout.saveButtonLeft = midpoint - 2 * rowLayout.toolbarScale, midpoint + 2 * rowLayout.toolbarScale
+	rowLayout.resetButtonRight, rowLayout.saveButtonLeft = rowLayout.layoutButtonRight, left + 8 * rowLayout.toolbarScale
 
 	return true
 end
@@ -335,8 +334,8 @@ local function drawOpacitySlider()
 	local y = transparencyY
 	local opacity = 1 - transparency
 	color(0.9, 0.93, 0.96, 1)
-	printControlText("Opacity", left + 8 * toolbarScale, y - 3 * toolbarScale, 10)
-	printControlText(math.floor(opacity * 100 + 0.5) .. "%", sliderRight + 8 * toolbarScale, y - 3 * toolbarScale, 10)
+	printControlText("Opacity", left + 8 * toolbarScale, y - 3 * toolbarScale, shell.adjustTextSize())
+	printControlText(math.floor(opacity * 100 + 0.5) .. "%", sliderRight + 8 * toolbarScale, y - 3 * toolbarScale, shell.adjustTextSize())
 	local knobX = sliderLeft + (sliderRight - sliderLeft) * opacity
 	local draw = WG.FlowUI and WG.FlowUI.Draw
 	if draw and draw.Slider and draw.SliderKnob then
@@ -379,7 +378,7 @@ local function drawToggle(label, value, y, column)
 	local offset = toggleColumnOffset(column)
 	local x1 = toggleLeft + offset
 	color(0.9, 0.93, 0.96, 1)
-	printControlText(label, left + 8 * toolbarScale + offset, y - 3 * toolbarScale, 10)
+	printControlText(label, left + 8 * toolbarScale + offset, y - 3 * toolbarScale, shell.adjustTextSize())
 	local draw = WG.FlowUI and WG.FlowUI.Draw
 	if draw and draw.Toggle then
 		local mx, my = Spring.GetMouseState()
@@ -397,7 +396,7 @@ local function drawLayoutButton(label, y, buttonLeft, buttonRight)
 	if draw and draw.Button then
 		draw.Button(buttonLeft, y - 9 * toolbarScale, buttonRight, y + 9 * toolbarScale)
 	end
-	local size = math.min(10, (buttonRight - buttonLeft - 8 * toolbarScale) / (toolbarScale * math.max(1, measureText(label))))
+	local size = shell.adjustTextSize()
 	printControlText(label, (buttonLeft + buttonRight) / 2, y - 3 * toolbarScale, size, "oc")
 end
 
@@ -427,7 +426,7 @@ local function drawLayoutActions()
 				leftColumn and middle - 3 * toolbarScale or rightEdge, entry[1])
 		end
 	else
-		local y = rowLayout.toolbarBottom - 176 * toolbarScale
+		local y = rowLayout.toolbarBottom - 221 * toolbarScale
 		local first = left + 8 * toolbarScale
 		local width = math.min(104 * toolbarScale, (right - first - 8 * toolbarScale) / 3)
 		button(BAR.I18N("ui.scouter.layout_windows", { default = "Windows" }), y, first, first + width - 4 * toolbarScale, "windows")

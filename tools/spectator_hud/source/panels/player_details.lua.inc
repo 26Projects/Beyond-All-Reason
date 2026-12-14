@@ -7,6 +7,7 @@ local definitions = S.playerModel.definitions(UnitDefs, S.model.definitions(Unit
 local data, rows, apm, expanded = nil, {}, {}, {}
 local hits, hitCount = {}, 0
 local iconGrid = { cells = {}, count = 0 }
+panel.boldDrop, panel.boldLeft = 109, 8
 local shell = S.windowShell
 local header = { titleDrop = 17, buttonDrop = 16 }
 local fade = { left = 66, width = 80, drop = 13 }
@@ -238,13 +239,13 @@ local function layout()
 	panel.heightPixels = requestedHeight
 	panel.adjustScale = math.min(toolbarScale, panel.widthPixels / 360)
 	local visibleHeight = panel.hidden and 24 * toolbarScale or panel.heightPixels
-	local avoidanceHeight = panel.adjusting and 24 * toolbarScale + 98 * panel.adjustScale or 0
+	local avoidanceHeight = panel.adjusting and 24 * toolbarScale + 124 * panel.adjustScale or 0
 	if not shell.place(panel, width, height, panel.widthPixels, panel.heightPixels, visibleHeight, avoidanceHeight) then return false end
 	panel.bottom = panel.top - panel.heightPixels
 	panel.controlsTop = panel.header
-	panel.controlsBottom = panel.header - 98 * panel.adjustScale
+	panel.controlsBottom = panel.header - 124 * panel.adjustScale
 	shell.adjustBounds(panel, fade, panel.adjustScale)
-	panel.fadeY = panel.controlsBottom + 34 * panel.adjustScale
+	panel.fadeY = panel.controlsTop - 13 * panel.adjustScale
 	local available = (panel.heightPixels - 24 * toolbarScale) / panel.scale - 8
 	local hasUnitScrollbar = not panel.vertical and panel.unitScroll.maximum > 0
 	panel.viewport = math.max(1, available - (hasUnitScrollbar and 12 or 0))
@@ -454,27 +455,27 @@ local function drawAdjust()
 	local scale, draw = panel.adjustScale, WG.FlowUI and WG.FlowUI.Draw
 	if panel.adjusting then
 		local function label(value, x, y, size, align)
-			text(value, x, y, size * scale / panel.scale, align, true)
+			text(value, x, y, shell.adjustTextSize() * scale / panel.scale, align, true)
 		end
 		gl.Texture(false); gl.Color(1, 1, 1, 1)
 		if draw and draw.Element then draw.Element(panel.left, panel.controlsBottom, panel.right, panel.controlsTop, 1, 1, 1, 1)
 		else gl.Color(0.1, 0.12, 0.14, 1); gl.Rect(panel.left, panel.controlsBottom, panel.right, panel.controlsTop) end
 		if draw and draw.Button then
-			draw.Button(panel.left + 8 * scale, panel.controlsTop - 49 * scale, panel.left + 118 * scale, panel.controlsTop - 29 * scale)
-			draw.Button(panel.left + 126 * scale, panel.controlsTop - 49 * scale, panel.left + 252 * scale, panel.controlsTop - 29 * scale)
-			draw.Button(panel.left + 260 * scale, panel.controlsTop - 49 * scale, panel.left + 354 * scale, panel.controlsTop - 29 * scale)
+			draw.Button(panel.left + 8 * scale, panel.controlsTop - 95 * scale, panel.left + 118 * scale, panel.controlsTop - 75 * scale)
+			draw.Button(panel.left + 126 * scale, panel.controlsTop - 95 * scale, panel.left + 252 * scale, panel.controlsTop - 75 * scale)
+			draw.Button(panel.left + 126 * scale, panel.controlsTop - 119 * scale, panel.left + 252 * scale, panel.controlsTop - 99 * scale)
 		end
 		label("Opacity", panel.left + 8 * scale, panel.fadeY - 4 * scale, 10)
 		shell.drawBold(panel, draw, label, 80, scale)
-		label(panel.showLabs and "Labs On" or "Labs Off", panel.left + 63 * scale, panel.controlsTop - 43 * scale, 10, "oc")
-		label(panel.showUnits and "Total Units On" or "Total Units Off", panel.left + 189 * scale, panel.controlsTop - 43 * scale, 10, "oc")
+		label(panel.showLabs and "Labs On" or "Labs Off", panel.left + 63 * scale, panel.controlsTop - 89 * scale, 10, "oc")
+		label(panel.showUnits and "Total Units On" or "Total Units Off", panel.left + 189 * scale, panel.controlsTop - 89 * scale, 10, "oc")
 		local nameLabel = BAR.I18N("ui.scouter.player_names_" .. panel.nameMode:lower(), { default = "Names: " .. panel.nameMode })
-		label(nameLabel, panel.left + 307 * scale, panel.controlsTop - 43 * scale,
+		label(nameLabel, panel.left + 189 * scale, panel.controlsTop - 113 * scale,
 			math.min(10, 84 / math.max(1, font:GetTextWidth(nameLabel))), "oc")
-		local toggleLeft, toggleY = panel.left + 274 * scale, panel.controlsTop - 17 * scale
+		local toggleLeft, toggleY = panel.left + 8 * scale, panel.controlsTop - 61 * scale
 		label(BAR.I18N("ui.scouter.team_armies_vertical", { default = "Vertical" }), toggleLeft, toggleY - 3 * scale, 10, "o")
-		shell.drawOrientationToggle(draw, label, toggleLeft + 44 * scale, toggleY, scale, panel.vertical)
-		shell.drawSliders(panel, "player", panel.controlsBottom + 12 * scale, 4, scale)
+		shell.drawOrientationToggle(draw, label, toggleLeft + 94 * scale, toggleY, scale, panel.vertical)
+		shell.drawSliders(panel, "player", panel.controlsTop - 37 * scale, 4, scale)
 	end
 	gl.Color(1, 1, 1, 1)
 end
@@ -641,14 +642,17 @@ end
 
 function widget:GetTooltip(x, y)
 	if panel.adjusting and x >= panel.left and x <= panel.right and y >= panel.controlsBottom and y <= panel.controlsTop then
-		if y < panel.controlsTop - 26 * panel.adjustScale then
-			if x >= panel.left + 260 * panel.adjustScale then
-				return BAR.I18N("ui.scouter.player_names_hint", { default = "Cycle between full names, short names, and team-color squares." })
-			end
-			return x < panel.left + 122 * panel.adjustScale and "Show/hide labs and production queues" or "Show/hide total unit inventory"
+		local scale = panel.adjustScale
+		if shell.overBold(panel, x, y, 80, scale) then return "Switch between regular and bold player-panel fonts" end
+		local row = (panel.controlsTop - y) / scale
+		local column = (x - panel.left) / scale
+		if row >= 99 and row <= 119 and column >= 126 and column <= 252 then
+			return BAR.I18N("ui.scouter.player_names_hint", { default = "Cycle between full names, short names, and team-color squares." })
+		elseif row >= 75 and row <= 95 then
+			return column < 122 and "Show/hide labs and production queues" or "Show/hide total unit inventory"
+		elseif math.abs(row - 61) <= 9 then
+			return BAR.I18N("ui.scouter.team_armies_vertical_hint", { default = "Switch between one column and two columns" })
 		end
-		if x >= panel.left + 318 * panel.adjustScale then return BAR.I18N("ui.scouter.team_armies_vertical_hint", { default = "Switch between one column and two columns" }) end
-		if shell.overBold(panel, x, y, 80, panel.adjustScale) then return "Switch between regular and bold player-panel fonts" end
 		return "Player-panel opacity: " .. math.floor(panel.opacity * 100 + 0.5) .. "%"
 	end
 	if y >= panel.controlsTop and x >= panel.right - 76 * panel.toolbarScale and x <= panel.right - 2 * panel.toolbarScale then return "Open/close player UI adjustments" end
@@ -676,15 +680,16 @@ function widget:MousePress(x, y, button)
 	if panel.adjusting and x >= panel.left and x <= panel.right and y >= panel.controlsBottom and y <= panel.controlsTop then
 		local adjustScale = panel.adjustScale
 		if shell.pressOpacity(panel, x, y, 8, adjustScale) then return true end
-		if y <= panel.controlsTop - 29 * adjustScale and y >= panel.controlsTop - 49 * adjustScale then
-			if x >= panel.left + 8 * adjustScale and x <= panel.left + 118 * adjustScale then panel.showLabs, dirty = not panel.showLabs, true
-			elseif x >= panel.left + 126 * adjustScale and x <= panel.left + 252 * adjustScale then panel.showUnits, dirty = not panel.showUnits, true
-			elseif x >= panel.left + 260 * adjustScale and x <= panel.left + 354 * adjustScale then
-				panel.nameMode = panel.nameMode == "Full" and "Short" or panel.nameMode == "Short" and "Color" or "Full"
-			end
+		local row = (panel.controlsTop - y) / adjustScale
+		local column = (x - panel.left) / adjustScale
+		if row >= 75 and row <= 95 then
+			if column >= 8 and column <= 118 then panel.showLabs, dirty = not panel.showLabs, true
+			elseif column >= 126 and column <= 252 then panel.showUnits, dirty = not panel.showUnits, true end
 			layout()
-		elseif x >= panel.left + 318 * adjustScale and x <= panel.left + 354 * adjustScale
-			and math.abs(y - (panel.controlsTop - 17 * adjustScale)) <= 9 * adjustScale then setPlayerVertical(not panel.vertical)
+		elseif row >= 99 and row <= 119 and column >= 126 and column <= 252 then
+			panel.nameMode = panel.nameMode == "Full" and "Short" or panel.nameMode == "Short" and "Color" or "Full"
+			layout()
+		elseif column >= 102 and column <= 138 and math.abs(row - 61) <= 9 then setPlayerVertical(not panel.vertical)
 		elseif shell.overBold(panel, x, y, 80, adjustScale) then panel.bold, dirty = not panel.bold, true
 		end
 		return true

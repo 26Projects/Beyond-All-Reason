@@ -11,6 +11,18 @@ describe("Scouter window caches", function()
 	local source = file:read("*a")
 	file:close()
 
+	it("keeps title bars compact regardless of content font size or window width", function()
+		local env = setmetatable({ S = {} }, { __index = _G })
+		loadSection(source, "(function S%.toolbarScale.-)function S%.limitPanelResize", env)
+		for _, scale in ipairs({ 0.75, 1, 1.5 }) do
+			for _, fontSize in ipairs({ 10, 11, 14, 20, 24 }) do
+				for _, width in ipairs({ 320, 480, 1000 }) do
+					assert.equals(math.min(scale * 0.8, width / 260), env.S.toolbarScale(scale, fontSize, 11, width, 260))
+				end
+			end
+		end
+	end)
+
 	it("uses the drawn bold bounds and the adjustment scale for slider hits", function()
 		local button, fontSlider
 		local function noop() end
@@ -20,6 +32,7 @@ describe("Scouter window caches", function()
 		}, { __index = _G })
 		loadSection(source, "(S%.windowShell = {}.-)function S%.windowShell.beginDrag", env)
 		local shell = env.S.windowShell
+		assert.equals(12, shell.adjustTextSize())
 		local window = {
 			left = 10, controlsTop = 100, toolbarScale = 1,
 			fadeLeft = 30, fadeRight = 90, fadeY = 70, opacity = 0.5,

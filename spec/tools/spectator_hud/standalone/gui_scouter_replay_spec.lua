@@ -39,7 +39,8 @@ describe("Scouter replay controls", function()
 				end,
 			},
 		}, { __index = _G })
-		local code = shell .. factory
+		local sizing = assert(source:match("(function S%.toolbarScale.-)function S%.limitPanelResize"))
+		local code = sizing .. shell .. factory
 		local chunk = loadstring and setfenv(assert(loadstring(code)), env) or assert(load(code, path, "t", env))
 		chunk()
 		local widget = {}
@@ -62,7 +63,7 @@ describe("Scouter replay controls", function()
 		assert.equals(0.7, widget:GetConfigData().y)
 		assert.is_false(widget:IsAbove(510, 550))
 		assert.is_true(widget:MousePress(900, 550, 1))
-		assert.is_true(widget:MousePress(780, 524, 1))
+		assert.is_true(widget:MousePress(780, 492, 1))
 		assert.is_false(widget:GetConfigData().bold)
 
 		replay = false

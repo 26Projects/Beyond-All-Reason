@@ -23,7 +23,7 @@ local connectionLevels = {
 }
 local rowLayout = { height = 20, headerHeight = 41, baseline = 57, headerBaseline = 38, scroll = { offset = 0, maximum = 0 } }
 rowLayout.showResources, rowLayout.showValues, rowLayout.showFocus = true, true, true
-rowLayout.adjustHeight = 188
+rowLayout.adjustHeight = 236
 rowLayout.actionHits = {}
 rowLayout.paintDirty = true
 rowLayout.display, rowLayout.missingCenters = {}, {}

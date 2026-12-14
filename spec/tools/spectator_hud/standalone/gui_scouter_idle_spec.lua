@@ -14,6 +14,7 @@ describe("Scouter switched off", function()
 			widget = {},
 			WG = {},
 			S = {
+				saved = {},
 				drawEpoch = 0,
 				minimapOffset = function() return 0, 0 end,
 				overMinimap = function()

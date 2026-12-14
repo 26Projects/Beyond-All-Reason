@@ -6,6 +6,7 @@ window.showLabels = true
 window.vertical = true
 window.orientationSizes = {}
 local domainOrder = { "Land", "Air", "Sea" }
+window.boldDrop = 85
 local shell = S.windowShell
 local header = { title = "Team armies", titleDrop = 17, buttonDrop = 16 }
 local fade = { left = 66, width = 80, drop = 14 }
@@ -55,7 +56,7 @@ function drawText.metricLabel(value, x, y, size, options)
 end
 
 function drawText.toolbarLabel(value, x, y, size, options)
-	drawText.queue(value, x, y, size * window.toolbarScale, options)
+	drawText.queue(value, x, y, S.windowShell.adjustTextSize() * window.toolbarScale, options)
 end
 
 local function teamColor(teamID)
@@ -300,11 +301,11 @@ end
 local function comparisonControl(x, y)
 	local left, top, rowScale, scale = comparisonBounds()
 	local column, row = (x - left) / rowScale, (top - y) / scale
-	if row >= 53 and row <= 75 then
+	if row >= 109 and row <= 131 then
 		if column >= 116 and column <= 198 then return "teams" end
 		if column >= 204 and column <= 286 then return "players" end
 		if not window.comparePlayers and column >= 292 and column <= 446 then return "view" end
-	elseif row >= 79 and row <= 101 then
+	elseif row >= 135 and row <= 157 then
 		if column >= 8 and column <= 224 then return "left" end
 		if column >= 230 and column <= 446 then return "right" end
 	end
@@ -337,7 +338,7 @@ local function layout()
 		for _, side in ipairs(sides) do if side.ally ~= other then window.teamChoices[#window.teamChoices + 1] = side end end
 		window.choiceSides, window.choiceOther = sides, other
 	end
-	local adjustHeight = 170 * toolbarScale
+	local adjustHeight = 194 * toolbarScale
 	window.teamMenuRows = math.min(8, #window.teamChoices,
 		math.max(1, math.floor((height - adjustHeight) / (18 * toolbarScale))))
 	window.menuOffset = math.max(0, math.min(window.menuOffset or 0, #window.teamChoices - window.teamMenuRows))
@@ -348,7 +349,7 @@ local function layout()
 	if not shell.place(window, width, height, window.w, window.h, visibleHeight, avoidanceHeight, nil, nil, anchorY) then return false end
 	window.controlsTop, window.controlsBottom = window.header, window.top - adjustHeight - window.menuHeight
 	shell.adjustBounds(window, fade)
-	window.fadeY = window.controlsBottom + 34 * toolbarScale
+	window.fadeY = window.controlsTop - 13 * toolbarScale
 	local visibleRows = (window.h - 24 * toolbarScale) / window.scale - 8
 	local contentRows = rows * window.rowHeight
 	local viewport = math.max(1, visibleRows - (not window.vertical and contentRows > visibleRows and 12 or 0))
@@ -361,7 +362,7 @@ local function layout()
 	window.multiTeamScale = math.min(toolbarScale, window.w / 454)
 	window.teamMenuLeft = window.left + (window.teamMenu == "left" and 8 or 230) * window.multiTeamScale
 	window.teamMenuRight = window.left + (window.teamMenu == "left" and 224 or 446) * window.multiTeamScale
-	window.teamMenuTop = window.controlsTop - 101 * toolbarScale
+	window.teamMenuTop = window.controlsTop - 157 * toolbarScale
 	local scroller = WG.FlowUI.Scroller
 	if scroller and not window.teamScroller then window.teamScroller = scroller.new(function()
 		return #window.teamChoices * 18 * window.toolbarScale, window.menuOffset * 18 * window.toolbarScale, #window.teamChoices - window.teamMenuRows
@@ -416,14 +417,14 @@ local function drawAdjust(label, font)
 		gl.Texture(false); gl.Color(1, 1, 1, 1)
 		draw.Element(window.left, window.controlsBottom, window.right, window.controlsTop, 1, 1, 1, 1)
 		if draw.Button then
-			draw.Button(window.left + 218 * scale, window.controlsTop - 25 * scale, window.left + 282 * scale, window.controlsTop - 3 * scale)
-			draw.Button(window.left + 286 * scale, window.controlsTop - 25 * scale, window.left + 354 * scale, window.controlsTop - 3 * scale)
+			draw.Button(window.left + 218 * scale, window.controlsTop - 96 * scale, window.left + 282 * scale, window.controlsTop - 74 * scale)
+			draw.Button(window.left + 286 * scale, window.controlsTop - 96 * scale, window.left + 354 * scale, window.controlsTop - 74 * scale)
 		end
 		label("Opacity", window.left + 8 * scale, window.fadeY - 4 * scale, 10)
 		shell.drawBold(window, draw, label, 52, scale)
-		label(BAR.I18N(window.showMetrics and "ui.scouter.team_metrics_on" or "ui.scouter.team_metrics_off", { default = window.showMetrics and "Team bars on" or "Team bars off" }), window.left + 320 * scale, window.controlsTop - 18 * scale, 10, "oc")
-		label(BAR.I18N(window.showLabels and "ui.scouter.labels_on" or "ui.scouter.labels_off", { default = window.showLabels and "Labels on" or "Labels off" }), window.left + 250 * scale, window.controlsTop - 18 * scale, 10, "oc")
-		local toggleY = window.controlsTop - 37 * scale
+		label(BAR.I18N(window.showMetrics and "ui.scouter.team_metrics_on" or "ui.scouter.team_metrics_off", { default = window.showMetrics and "Team bars on" or "Team bars off" }), window.left + 320 * scale, window.controlsTop - 89 * scale, 10, "oc")
+		label(BAR.I18N(window.showLabels and "ui.scouter.labels_on" or "ui.scouter.labels_off", { default = window.showLabels and "Labels on" or "Labels off" }), window.left + 250 * scale, window.controlsTop - 89 * scale, 10, "oc")
+		local toggleY = window.controlsTop - 61 * scale
 		label(BAR.I18N("ui.scouter.team_armies_vertical", { default = "Vertical" }), window.left + 8 * scale, toggleY - 3 * scale, 10)
 		shell.drawOrientationToggle(draw, label, window.left + 94 * scale, toggleY, scale, window.vertical)
 		local a, b = selectedPair()
@@ -432,26 +433,26 @@ local function drawAdjust(label, font)
 		local function button(first, last, drop, text, selected)
 			local buttonTop = top - drop * scale
 			if draw.Button then draw.Button(left + first * rowScale, buttonTop - 22 * scale, left + last * rowScale, buttonTop) end
-			local size = math.min(10, (last - first - (drop == 79 and 40 or 12)) * rowScale / (scale * math.max(1, font:GetTextWidth(text))))
+			local size = math.min(10, (last - first - (drop == 135 and 40 or 12)) * rowScale / (scale * math.max(1, font:GetTextWidth(text))))
 			label(selected and "\255\165\245\170" .. text or text,
 				left + (first + last) * rowScale / 2, buttonTop - 15 * scale, size, "oc")
 		end
 		local multiTeamLabel = BAR.I18N("ui.scouter.multi_team_tool", { default = "Multi Team Tool" })
-		label(multiTeamLabel, left + 8 * rowScale, top - 68 * scale,
+		label(multiTeamLabel, left + 8 * rowScale, top - 124 * scale,
 			math.min(10, 100 * rowScale / (scale * math.max(1, font:GetTextWidth(multiTeamLabel)))))
-		button(116, 198, 53, BAR.I18N("ui.scouter.comparison_teams", { default = "Teams" }), not window.comparePlayers)
-		button(204, 286, 53, BAR.I18N("ui.scouter.comparison_players", { default = "Players" }), window.comparePlayers)
+		button(116, 198, 109, BAR.I18N("ui.scouter.comparison_teams", { default = "Teams" }), not window.comparePlayers)
+		button(204, 286, 109, BAR.I18N("ui.scouter.comparison_players", { default = "Players" }), window.comparePlayers)
 		if not window.comparePlayers then
-			button(292, 446, 53, allTeams() and "All teams" or "Compare")
+			button(292, 446, 109, allTeams() and "All teams" or "Compare")
 		end
-		button(8, 224, 79, BAR.I18N("ui.scouter.comparison_left", { name = leftName, default = "Left: " .. leftName }), window.teamMenu == "left")
-		button(230, 446, 79, BAR.I18N("ui.scouter.comparison_right", { name = rightName, default = "Right: " .. rightName }), window.teamMenu == "right")
+		button(8, 224, 135, BAR.I18N("ui.scouter.comparison_left", { name = leftName, default = "Left: " .. leftName }), window.teamMenu == "left")
+		button(230, 446, 135, BAR.I18N("ui.scouter.comparison_right", { name = rightName, default = "Right: " .. rightName }), window.teamMenu == "right")
 
-		drawSideColor(a, left + 14 * rowScale, top - 90 * scale, 9 * rowScale)
-		drawSideColor(b, left + 236 * rowScale, top - 90 * scale, 9 * rowScale)
+		drawSideColor(a, left + 14 * rowScale, top - 146 * scale, 9 * rowScale)
+		drawSideColor(b, left + 236 * rowScale, top - 146 * scale, 9 * rowScale)
 
 		drawText.flush()
-		shell.drawSliders(window, "teamArmy", window.controlsBottom + 12 * scale, 4)
+		shell.drawSliders(window, "teamArmy", window.controlsTop - 37 * scale, 4)
 	end
 
 	if window.teamMenu then
@@ -482,13 +483,16 @@ end
 function widget:GetTooltip(x, y)
 	if overTeamMenu(x, y) then return BAR.I18N("ui.scouter.comparison_picker_hint", { default = "Choose a side for the comparison. Scroll for more options." }) end
 	if overAdjust(x, y) then
-		if math.abs(y - window.fadeY) <= 8 * window.toolbarScale then return "Team-army background opacity" end
-		if math.abs(y - (window.controlsTop - 37 * window.toolbarScale)) <= 9 * window.toolbarScale then return BAR.I18N("ui.scouter.team_armies_vertical_hint", { default = "Switch between one column and two columns" }) end
-		if y < window.controlsTop - 28 * window.toolbarScale then return "All teams: stacked shares. Compare: choose distinct left and right teams for tug-of-war bars." end
-		if x >= window.left + 286 * window.toolbarScale then return BAR.I18N("ui.scouter.team_metrics", { default = "Team comparison bars" }) end
-		if x >= window.left + 218 * window.toolbarScale then return BAR.I18N("ui.scouter.labels_hint", { default = "Show or hide army and metric labels" }) end
+		local row = (window.controlsTop - y) / window.toolbarScale
+		if math.abs(row - 13) <= 8 then return "Team-army background opacity" end
+		if math.abs(row - 37) <= 8 then return "Select team-army font size" end
+		if math.abs(row - 61) <= 9 then return BAR.I18N("ui.scouter.team_armies_vertical_hint", { default = "Switch between one column and two columns" }) end
 		if shell.overBold(window, x, y, 52, window.toolbarScale) then return "Switch regular/bold team-army fonts" end
-		return "Team-army background opacity"
+		if math.abs(row - 85) <= 11 then
+			if x >= window.left + 286 * window.toolbarScale then return BAR.I18N("ui.scouter.team_metrics", { default = "Team comparison bars" }) end
+			if x >= window.left + 218 * window.toolbarScale then return BAR.I18N("ui.scouter.labels_hint", { default = "Show or hide army and metric labels" }) end
+		end
+		return "All teams: stacked shares. Compare: choose distinct left and right teams for tug-of-war bars."
 	end
 	if y >= window.header and x >= window.adjustLeft and x <= window.adjustRight then return "Open/close team-army UI adjustments" end
 	if y >= window.header then return "Drag to move team armies. Hide/Show keeps the header available." end
@@ -683,20 +687,17 @@ function widget:MousePress(x, y, button)
 		elseif control then
 			if control ~= previousMenu then window.teamMenu, window.menuOffset = control, 0 end
 		elseif x >= window.left + 94 * scale and x <= window.left + 130 * scale
-			and math.abs(y - (window.controlsTop - 37 * scale)) <= 9 * scale then
+			and math.abs(y - (window.controlsTop - 61 * scale)) <= 9 * scale then
 			setVertical(not window.vertical)
+		elseif math.abs(y - (window.controlsTop - 85 * scale)) <= 11 * scale then
+			if x >= window.left + 286 * scale and x <= window.left + 354 * scale then
+				window.showMetrics = not window.showMetrics
+				sample()
+			elseif x >= window.left + 218 * scale and x <= window.left + 282 * scale then
+				window.showLabels = not window.showLabels
+			elseif shell.overBold(window, x, y, 52, scale) then window.bold = not window.bold end
 		end
-		if y < window.controlsTop - 28 * scale then
-			layout()
-			return true
-		end
-		if x >= window.left + 286 * window.toolbarScale and x <= window.left + 354 * window.toolbarScale then
-			window.showMetrics = not window.showMetrics
-			sample()
-		elseif x >= window.left + 218 * window.toolbarScale and x <= window.left + 282 * window.toolbarScale then
-			window.showLabels = not window.showLabels
-		elseif shell.overBold(window, x, y, 52, window.toolbarScale) then window.bold = not window.bold
-		end
+		layout()
 		return true
 	end
 	if y >= window.header then

@@ -95,11 +95,11 @@ describe("Scouter Events", function()
 		assert.same({ 15, 356, 315, 576 }, avoidanceBounds)
 		assert.is_true(widget:MousePress(250, 565, 1))
 		widget:DrawScreen()
-		assert.same({ "events", 15, 490, 1, 11 }, slider)
-		assert.is_true(widget:MousePress(121, 517, 1))
+		assert.same({ "events", 15, 515, 1, 11 }, slider)
+		assert.is_true(widget:MousePress(121, 539, 1))
 		assert.equals(0.5, widget:GetConfigData().opacity)
 		widget:MouseRelease()
-		assert.is_true(widget:MousePress(200, 537, 1))
+		assert.is_true(widget:MousePress(200, 491, 1))
 		assert.is_false(widget:GetConfigData().bold)
 		assert.is_true(widget:MousePress(310, 360, 1))
 		widget:MouseMove(340, 320)
@@ -111,5 +111,40 @@ describe("Scouter Events", function()
 		widget:DrawScreen()
 		assert.is_true(printed.Show)
 		assert.is_nil(printed["Lab online"])
+	end)
+
+	it("scrolls toward older events when the wheel or scrollbar moves down", function()
+		local file = assert(io.open(path, "rb"))
+		local source = file:read("*a")
+		file:close()
+		local window = { offset = 5, rows = 5, lines = {} }
+		for index = 1, 20 do window.lines[index] = {} end
+		local env = setmetatable({
+			S = {}, window = window, font = {},
+			widget = { IsAbove = function() return true end },
+			Spring = { GetMouseState = function() return 4, 50 end },
+			rebuildLines = function() end,
+		}, { __index = _G })
+		local scrollbar = assert(source:match("(function S%.setContentScrollbar.-)local MAX_PANEL_FONT_SIZE"))
+		local events = assert(source:match("(S%.factories%.events =.-)S%.factories%.replay"))
+		local wheel = assert(events:match("(function widget:MouseWheel%(up%).-\n\tend)\r?\nend"))
+		setfenv(assert(loadstring(scrollbar .. wheel)), env)()
+		assert.is_true(env.widget:MouseWheel(false))
+		assert.equals(6, window.offset)
+		assert.is_true(env.widget:MouseWheel(true))
+		assert.equals(5, window.offset)
+		env.S.setContentScrollbar(window, false, 0, 0, 20, 100, 1, 5, 15)
+		window.contentScrollbar.grab = 1
+		assert.is_true(env.S.dragContentScrollbar(window, 12, 25, true))
+		assert.is_true(window.offset > 5)
+		local draggedOffset = window.offset
+		env.widget:MouseWheel(true)
+		assert.equals(draggedOffset - 1, window.offset)
+		window.offset = 0
+		env.widget:MouseWheel(true)
+		assert.equals(0, window.offset)
+		window.offset = 15
+		env.widget:MouseWheel(false)
+		assert.equals(15, window.offset)
 	end)
 end)

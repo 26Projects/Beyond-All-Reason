@@ -103,10 +103,10 @@ S.factories.events = function(widget)
 
 	S.attachWindowShell(widget, window, {
 		key = "events", titleKey = "events", title = "Scouter Events",
-		titleDrop = 17, adjustEdge = 2, adjustHeight = 74, fontSliderDrop = 62, opacityLabelDrop = 39,
+		titleDrop = 17, adjustEdge = 2, adjustHeight = 74, fontSliderDrop = 37, opacityLabelDrop = 17,
 		bodyBehindHeader = true, adjustBackground = true, collapseToHeader = true,
 		scrollbar = true, offset = S.eventWindowOffset,
-		fade = { left = 66, width = 80, drop = 35, knobHeight = 4 },
+		fade = { left = 66, width = 80, drop = 13, knobHeight = 4 },
 		resize = { minWidth = 260, minHeight = 120, width = 300, height = 220 },
 		measure = function(width, height)
 			local scale, w, h, size, toolbarScale = headerMetrics(width, height)
@@ -128,7 +128,7 @@ S.factories.events = function(widget)
 		local x, y = Spring.GetMouseState()
 		if window.hidden or not self:IsAbove(x, y) or not font then return false end
 		rebuildLines()
-		window.offset = math.max(0, math.min(window.offset + (up and 1 or -1), #window.lines - window.rows))
+		window.offset = math.max(0, math.min(window.offset + (up and -1 or 1), #window.lines - window.rows))
 		return true
 	end
 end

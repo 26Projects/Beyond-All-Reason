@@ -307,9 +307,8 @@ function S.minimapFreeViewport(width, height, panelWidth, panelHeight)
 	return bestLeft, bestBottom, bestWidth, bestHeight
 end
 
-function S.toolbarScale(scale, fontSize, baseSize, width, controlsWidth)
-	local factor = math.min(1.5, math.max(0.8, fontSize / baseSize))
-	return math.min(scale * factor, width / controlsWidth)
+function S.toolbarScale(scale, _fontSize, _baseSize, width, controlsWidth)
+	return math.min(scale * 0.8, width / controlsWidth)
 end
 
 function S.limitPanelResize(width, height, minWidth, minHeight, currentWidth, currentHeight,
@@ -347,7 +346,7 @@ function S.headerTextSize(toolbarScale, nominalSize)
 		S.headerTextEpoch = S.drawEpoch
 	end
 	local reference = S.headerReferenceScale or toolbarScale
-	return nominalSize * math.min(1.2, reference / toolbarScale)
+	return (nominalSize + 1) * math.min(1.2, reference / toolbarScale)
 end
 
 function S.cachedPaint(cache, key, painter, ...)
@@ -433,7 +432,7 @@ function S.drawFontSlider(key, left, y, scale, automaticSize)
 	font:SetTextColor(1, 1, 1, 1)
 	font:SetOutlineColor(0, 0, 0, 1)
 	font:Print(label, left + 8 * scale, y - 3 * scale,
-		math.min(10, 86 / math.max(1, font:GetTextWidth(label))) * scale, "o")
+		S.windowShell.adjustTextSize() * scale, "o")
 	font:End()
 end
 
@@ -461,6 +460,10 @@ local function paintShellButton(font, text, x, y, size, maxWidth)
 end
 
 S.windowShell = {}
+
+function S.windowShell.adjustTextSize()
+	return 12
+end
 
 function S.windowShell.setOrientation(window, vertical, defaultWidth, defaultHeight)
 	window.orientationSizes[window.vertical and "vertical" or "horizontal"] = { width = window.width, height = window.height }
@@ -552,14 +555,15 @@ function S.windowShell.drawSliders(window, key, fontSliderY, knobHeight, scale)
 end
 
 local function boldBounds(window, width, scale)
-	local left = window.left + 162 * scale
-	return left, window.controlsTop - 25 * scale, left + width * scale, window.controlsTop - 3 * scale
+	local left = window.left + (window.boldLeft or 162) * scale
+	local center = window.controlsTop - (window.boldDrop or 61) * scale
+	return left, center - 11 * scale, left + width * scale, center + 11 * scale
 end
 
 function S.windowShell.drawBold(window, draw, label, width, scale)
 	local left, bottom, right, top = boldBounds(window, width, scale)
 	if draw and draw.Button then draw.Button(left, bottom, right, top) end
-	label(window.bold and "Bold On" or "Bold Off", (left + right) / 2, top - 15 * scale, 10, "oc")
+	label(window.bold and "Bold On" or "Bold Off", (left + right) / 2, top - 15 * scale, S.windowShell.adjustTextSize(), "oc")
 end
 
 function S.windowShell.overBold(window, x, y, width, scale)
@@ -637,13 +641,13 @@ function S.windowShell.drawHeading(window, options, font)
 	font:SetTextColor(1, 1, 1, 1)
 	local y = window.top - options.titleDrop * scale
 	local buttonY = window.top - (options.buttonDrop or options.titleDrop) * scale
-	local buttonSize = (options.fitButtons and 10 or S.headerTextSize(scale, 10)) * scale
+	local buttonSize = S.headerTextSize(scale, 10) * scale
 	if options.drawTitle then
 		options.drawTitle(font, window.left + 8 * scale, y, scale)
 	else
 		local title = options.titleKey and BAR.I18N("ui.scouter." .. options.titleKey, { default = options.title }) or options.title
 		local titleWidth = options.titleWidth and options.titleWidth * scale or window.right - window.left - 146 * scale
-		local titleSize = options.titleKey and math.min(12 * scale, titleWidth / math.max(1, font:GetTextWidth(title)))
+		local titleSize = options.titleKey and math.min(S.headerTextSize(scale, 12) * scale, titleWidth / math.max(1, font:GetTextWidth(title)))
 			or S.headerTextSize(scale, 12) * scale
 		font:Print(title, window.left + 8 * scale, y, titleSize, "o")
 	end
@@ -651,7 +655,7 @@ function S.windowShell.drawHeading(window, options, font)
 		window.right - 39 * scale, buttonY, buttonSize, options.fitButtons and 68 * scale)
 	if window.adjusting and options.opacityLabelDrop then
 		local opacityLabel = BAR.I18N("ui.scouter.opacity", { default = "Opacity" })
-		local size = options.fitButtons and math.min(10, 86 / math.max(1, font:GetTextWidth(opacityLabel))) or 10
+		local size = S.windowShell.adjustTextSize()
 		font:Print(opacityLabel, window.left + 8 * scale, window.header - options.opacityLabelDrop * scale, size * scale, "o")
 	end
 	local visibility = window.hidden and "Show" or "Hide"

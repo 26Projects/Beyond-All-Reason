@@ -36,7 +36,7 @@ local function layoutUnitWindow()
 	unitWindow.controlsTop = unitWindow.header
 	unitWindow.controlsBottom = unitWindow.header - adjustHeight
 	shell.adjustBounds(unitWindow, fade, unitWindow.adjustScale)
-	unitWindow.fadeY = unitWindow.controlsBottom + 34 * unitWindow.adjustScale
+	unitWindow.fadeY = unitWindow.controlsTop - 13 * unitWindow.adjustScale
 
 	return { unitWindow.top, unitWindow.left, unitWindow.bottom, unitWindow.right, unitWindow.scale }
 end
@@ -76,12 +76,11 @@ local function drawUnitAdjust(label)
 	if unitWindow.adjusting then
 		gl.Texture(false); gl.Color(1, 1, 1, 1)
 		draw.Element(unitWindow.left, unitWindow.controlsBottom, unitWindow.right, unitWindow.controlsTop, 1, 1, 1, 1)
-		if draw.Button then
-			draw.Button(unitWindow.left + 162 * scale, unitWindow.controlsTop - 25 * scale, unitWindow.left + 242 * scale, unitWindow.controlsTop - 3 * scale)
-		end
-		label("Opacity", unitWindow.left + 8 * scale, unitWindow.fadeY - 4 * scale, 10 * scale / unitWindow.toolbarScale)
-		label(unitWindow.bold and "Bold On" or "Bold Off", unitWindow.left + 202 * scale, unitWindow.controlsTop - 18 * scale, 10 * scale / unitWindow.toolbarScale, "oc")
-		shell.drawSliders(unitWindow, "info", unitWindow.controlsBottom + 12 * scale, 4, scale)
+		label("Opacity", unitWindow.left + 8 * scale, unitWindow.fadeY - 4 * scale, shell.adjustTextSize() * scale / unitWindow.toolbarScale)
+		shell.drawSliders(unitWindow, "info", unitWindow.controlsTop - 37 * scale, 4, scale)
+		shell.drawBold(unitWindow, draw, function(value, x, y, size, align)
+			label(value, x, y, shell.adjustTextSize() * scale / unitWindow.toolbarScale, align)
+		end, 80, scale)
 	end
 	gl.Color(1, 1, 1, 1)
 end
