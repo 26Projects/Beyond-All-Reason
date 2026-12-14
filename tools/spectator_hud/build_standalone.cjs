@@ -20,7 +20,7 @@ const sourceFiles = [
 	// Unit Details draws a compact card inside the shared shell.
 	"panels/unit_details/card.lua.inc",
 	"panels/unit_details/window.lua.inc",
-	// Chat renders history in Scouter and delegates input to BAR.
+	// The standalone release includes BAR's chat editor in the Scouter shell.
 	"panels/chat/window.lua.inc",
 	// Scouter-specific panels and their shared army graphics.
 	"panels/toolbar_indicators.lua.inc",

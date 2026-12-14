@@ -326,6 +326,15 @@ function widget:SetConfigData(config)
 	end
 end
 
+for _, name in ipairs({ "KeyPress", "KeyRelease", "TextInput" }) do
+	widget[name] = function(_, ...)
+		if S.phase ~= "active" then return false end
+		local chat = S.children.chat
+		if chat and not chat.disabled and chat[name] then return chat[name](chat, ...) end
+		return false
+	end
+end
+
 function widget:MapDrawCmd(...)
 	S.forward("MapDrawCmd", ...)
 	return S.phase == "active" and WG.clearmapmarks and WG.clearmapmarks.continuous

@@ -6,10 +6,8 @@
 
 The file in `standalone/` is the compact GitHub download. On stock BAR it
 uses native Catching Up, Vote, music, and Player-TV
-controls when the native Scouter integration APIs are unavailable. The stock
-Chat fallback shows new parsed messages in Scouter's Chat window and uses
-BAR's native editor for typing and autocomplete. To test the compact build with Scouter's versions of those
-windows and controls, run the matching game source from this branch.
+controls when the native Scouter integration APIs are unavailable. Scouter
+bundles the chat editor for attached input, autocomplete and emoji.
 
 The older local compatibility widget bundles more of that behavior in
 one file. A LuaUI reload loads whichever file is installed in BAR's data
@@ -59,8 +57,7 @@ Music window geometry and leaves BAR's music preferences and playlists with BAR.
 
 When editing a panel, start in its `panels/` file. Chat and Unit Details keep
 Scouter's window and toolbar code in their respective `window.lua.inc` files.
-The Scouter Chat window uses `WG.chat.ExternalWindow` from this branch's
-`luaui/Widgets/gui_chat.lua`.
+The standalone Chat window includes its own copy of BAR's editor.
 Use `window.lua.inc` at the root of `source/` for behavior shared by multiple
 panels. Events, Replay Controls, Team Armies, Player Details, Unit Details,
 Chat, and the main Scouter roster use its shared window shell. Music uses the same placement and drag
@@ -90,11 +87,8 @@ source and the rebuilt download together so the raw GitHub link stays current.
 
 #### 1. Functionality and regression checks
 
-- [x] **Scouter Chat in the stock BAR download** — Reuse native parsed messages
-  in Scouter's Chat window without bundling BAR's chat implementation.
-- [ ] Verify the stock Chat panel, native editor, scrolling, and off-state
-  restoration in game using the release artifact. The stock fallback only
-  collects messages received after Scouter attaches.
+- [ ] Verify the bundled Chat editor, scrolling, and off-state restoration in
+  game using the release artifact.
 
 - [x] **Team Armies interface** — Give Teams and Players dedicated buttons and
   keep both side selectors and their open lists inside Adjust UI.
@@ -213,10 +207,8 @@ source and the rebuilt download together so the raw GitHub link stays current.
 - [x] **Vote interface** — BAR owns Team Resign and other vote state, drawing,
   and buttons. Scouter supplies placement, dragging, and snapping, and keeps
   blur off. Older BAR builds keep the stock Vote interface.
-- [x] **Chat** — BAR owns message handling, input, autocomplete, and emoji.
-  Scouter owns its resizable window, history layout, timestamps, and scrolling.
-  The external Chat window keeps blur off. Older BAR builds use the Scouter
-  history panel with BAR’s native editor.
+- [x] **Chat** — Scouter bundles BAR's editor, autocomplete and emoji in its
+  resizable Chat window with timestamps and scrolling. Blur stays off.
 - [x] **Unit Details** — Scouter uses BAR's public Lua API for hover and
   selected-unit stats. Multi-unit selections show total metal, energy and build
   power, with clickable groups by unit type. The shared shell handles positioning,

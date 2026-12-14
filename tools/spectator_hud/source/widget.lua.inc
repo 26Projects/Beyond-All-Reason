@@ -9,7 +9,7 @@ function widget:GetInfo()
 	if Spring.GetSpectatingState() and Spring.GetConfigInt(S.enabledKey, 1) == 1 then
 		replaces = {
 			"Spectator HUD", "AdvPlayersList", "AdvPlayersList Game Info", "AdvPlayersList Unit Totals",
-			"Build menu", "Grid menu", "Order menu", "Scouter", "Ecostats", "Top Bar", "Converter Usage", "Clearmapmarks button", "Info",
+			"Build menu", "Grid menu", "Order menu", "Scouter", "Ecostats", "Top Bar", "Converter Usage", "Clearmapmarks button", "Chat", "Info",
 		}
 		if Spring.IsReplay() then replaces[#replaces + 1] = "Replay buttons" end
 	end
