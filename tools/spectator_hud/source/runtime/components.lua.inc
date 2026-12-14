@@ -3,6 +3,7 @@ S.nativeWidgets = {
 	gui_ecostats = "Ecostats",
 	gui_top_bar = "Top Bar",
 	gui_converter_usage = "Converter Usage",
+	gui_clearmapmarks = "Clearmapmarks button",
 	gui_advplayerslist = "AdvPlayersList", gui_advplayerslist_gameinfo = "AdvPlayersList Game Info",
 	gui_advplayerslist_unittotals = "AdvPlayersList Unit Totals",
 	gui_buildmenu = "Build menu", gui_gridmenu = "Grid menu", gui_ordermenu = "Order menu", gui_scouter = "Scouter",

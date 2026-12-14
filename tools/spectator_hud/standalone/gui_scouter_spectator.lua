@@ -11,7 +11,7 @@ function widget:GetInfo()
 		license = "GNU GPL, v2 or later", layer = 0, enabled = false,
 		replaces = Spring.GetSpectatingState() and Spring.GetConfigInt(S.enabledKey, 1) == 1 and {
 			"Spectator HUD", "AdvPlayersList", "AdvPlayersList Game Info", "AdvPlayersList Unit Totals",
-			"Build menu", "Grid menu", "Order menu", "Scouter", "Ecostats", "Top Bar", "Converter Usage",
+			"Build menu", "Grid menu", "Order menu", "Scouter", "Ecostats", "Top Bar", "Converter Usage", "Clearmapmarks button",
 			Spring.IsReplay() and "Replay buttons" or nil } or {} }
 end
 
@@ -3128,6 +3128,17 @@ local function musicPosition()
 	return { top, left, bottom, right, widgetScale }
 end
 
+function widget:GetStockDock()
+	if not WG.music or WG.music.SetExternalToolbar then return end
+	local dock = musicWindow.stockDock
+	if not updatePosition() then return dock end
+	if not dock or dock[1] ~= bottom or dock[2] ~= left or dock[4] ~= right or dock[5] ~= widgetScale then
+		dock = { bottom, left, bottom, right, widgetScale }
+		musicWindow.stockDock = dock
+	end
+	return dock
+end
+
 function widget:Initialize()
 	WG.scouterMusicWindow = { GetPosition = musicPosition }
 	connectBackend()
@@ -3395,42 +3406,56 @@ return widget
 end
 
 S.factories.clear = function(widget)
-	local backend
+	local state = { continuous = false }
 
-	local function getSlot()
+	local function slot()
 		local hud = WG.spectatorHUD
 		if hud and not S.hiddenWindows.clear then return hud.GetHeaderSlot("clearmapmarks") end
 	end
 
-	local function connectBackend()
-		local clear = WG.clearmapmarks
-		if clear == backend then return end
-		backend = nil
-		if clear and clear.SetToolbarPositionProvider and clear.DrawToolbarButton
-			and clear.PressToolbarButton and clear.ReleaseToolbarButton then
-			backend = clear
-			backend.SetToolbarPositionProvider(getSlot)
-		end
+	local function paint(left, bottom, right, top, continuous)
+		gl.Texture(false)
+		if continuous then gl.Color(0.20, 0.43, 0.18, 1)
+		else gl.Color(0.14, 0.15, 0.17, 1) end
+		gl.Rect(left, bottom, right, top)
+		gl.Color(1, 1, 1, 1)
+		gl.Texture(":n:LuaUI/Images/mapmarksfx/eraser.dds")
+		gl.TexRect(left + 2, bottom + 2, right - 2, top - 2)
+		gl.Texture(false)
 	end
 
-	widget.Initialize = connectBackend
-	widget.Update = connectBackend
+	function widget:Initialize()
+		WG.clearmapmarks = state
+	end
 
 	function widget:DrawScreen()
-		if backend then backend.DrawToolbarButton() end
+		local area = slot()
+		if area then S.cachedPaint(self.paintCache, "eraser", paint, area[2], area[3], area[4], area[1], state.continuous) end
+	end
+
+	function widget:IsAbove(x, y)
+		local area = slot()
+		return area and x >= area[2] and x <= area[4] and y >= area[3] and y <= area[1]
+	end
+
+	function widget:GetTooltip()
+		return BAR.I18N("ui.clearMapmarks.tooltip") .. "\n" .. BAR.I18N("ui.clearMapmarks.tooltipctrl")
 	end
 
 	function widget:MousePress(x, y, button)
-		if backend then return backend.PressToolbarButton(x, y, button) end
+		return button == 1 and self:IsAbove(x, y)
 	end
 
 	function widget:MouseRelease(x, y, button)
-		if backend then backend.ReleaseToolbarButton(x, y, button) end
+		if button ~= 1 or not self:IsAbove(x, y) then return end
+		Spring.SendCommands({ "clearmapmarks" })
+		if Script.LuaUI("ClearMapMarks") then Script.LuaUI.ClearMapMarks() end
+		local _, ctrl = Spring.GetModKeyState()
+		if ctrl then state.continuous = not state.continuous end
 	end
 
 	function widget:Shutdown()
-		if backend and WG.clearmapmarks == backend then backend.SetToolbarPositionProvider(nil) end
-		backend = nil
+		if WG.clearmapmarks == state then WG.clearmapmarks = nil end
 	end
 
 	return widget
@@ -6399,6 +6424,7 @@ S.nativeWidgets = {
 	gui_ecostats = "Ecostats",
 	gui_top_bar = "Top Bar",
 	gui_converter_usage = "Converter Usage",
+	gui_clearmapmarks = "Clearmapmarks button",
 	gui_advplayerslist = "AdvPlayersList", gui_advplayerslist_gameinfo = "AdvPlayersList Game Info",
 	gui_advplayerslist_unittotals = "AdvPlayersList Unit Totals",
 	gui_buildmenu = "Build menu", gui_gridmenu = "Grid menu", gui_ordermenu = "Order menu", gui_scouter = "Scouter",
@@ -7368,6 +7394,9 @@ function S.startComponents()
 		SelectPlayer = S.selectPlayer,
 		GetSelectedTeam = function() return S.selection and S.selection.team or Spring.GetLocalTeamID() end,
 		GetPosition = function()
+			local music = S.children.music
+			local stockDock = music and music.GetStockDock and music:GetStockDock()
+			if stockDock then return stockDock end
 			local hud = WG.spectatorHUD
 			local position = hud and hud.GetPosition and hud.GetPosition() or { 0, 0, 0, 0, 1 }
 			return { position[1], position[2], position[1], position[4], position[5] }
@@ -7848,6 +7877,11 @@ function widget:SetConfigData(config)
 	end
 end
 
+function widget:MapDrawCmd(...)
+	S.forward("MapDrawCmd", ...)
+	return S.phase == "active" and WG.clearmapmarks and WG.clearmapmarks.continuous
+end
+
 function widget:ViewResize(...)
 	S.controlDirty = true
 	S.minimapSampled = false
@@ -7856,6 +7890,6 @@ end
 
 for _, name in ipairs({ "LanguageChanged", "PlayerChanged", "TeamDied", "GameFrame", "GameStart", "GameOver", "GameProgress",
 	"SettingChanged", "SelectionChanged", "UnitCreated", "UnitDestroyed", "UnitDamaged", "UnitFinished", "UnitGiven", "UnitTaken",
-	"UnitFromFactory", "UnitEnteredLos", "UnitLeftLos", "MapDrawCmd", "AddConsoleLine", "RecvLuaMsg", "PlayerAdded", "FontsChanged", "ApmEvent" }) do
+	"UnitFromFactory", "UnitEnteredLos", "UnitLeftLos", "AddConsoleLine", "RecvLuaMsg", "PlayerAdded", "FontsChanged", "ApmEvent" }) do
 	widget[name] = function(_, ...) return S.forward(name, ...) end
 end

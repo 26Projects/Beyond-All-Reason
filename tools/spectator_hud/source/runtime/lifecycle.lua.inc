@@ -93,6 +93,9 @@ function S.startComponents()
 		SelectPlayer = S.selectPlayer,
 		GetSelectedTeam = function() return S.selection and S.selection.team or Spring.GetLocalTeamID() end,
 		GetPosition = function()
+			local music = S.children.music
+			local stockDock = music and music.GetStockDock and music:GetStockDock()
+			if stockDock then return stockDock end
 			local hud = WG.spectatorHUD
 			local position = hud and hud.GetPosition and hud.GetPosition() or { 0, 0, 0, 0, 1 }
 			return { position[1], position[2], position[1], position[4], position[5] }

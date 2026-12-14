@@ -240,6 +240,17 @@ local function musicPosition()
 	return { top, left, bottom, right, widgetScale }
 end
 
+function widget:GetStockDock()
+	if not WG.music or WG.music.SetExternalToolbar then return end
+	local dock = musicWindow.stockDock
+	if not updatePosition() then return dock end
+	if not dock or dock[1] ~= bottom or dock[2] ~= left or dock[4] ~= right or dock[5] ~= widgetScale then
+		dock = { bottom, left, bottom, right, widgetScale }
+		musicWindow.stockDock = dock
+	end
+	return dock
+end
+
 function widget:Initialize()
 	WG.scouterMusicWindow = { GetPosition = musicPosition }
 	connectBackend()

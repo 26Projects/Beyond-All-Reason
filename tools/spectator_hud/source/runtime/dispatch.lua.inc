@@ -326,6 +326,11 @@ function widget:SetConfigData(config)
 	end
 end
 
+function widget:MapDrawCmd(...)
+	S.forward("MapDrawCmd", ...)
+	return S.phase == "active" and WG.clearmapmarks and WG.clearmapmarks.continuous
+end
+
 function widget:ViewResize(...)
 	S.controlDirty = true
 	S.minimapSampled = false
@@ -334,6 +339,6 @@ end
 
 for _, name in ipairs({ "LanguageChanged", "PlayerChanged", "TeamDied", "GameFrame", "GameStart", "GameOver", "GameProgress",
 	"SettingChanged", "SelectionChanged", "UnitCreated", "UnitDestroyed", "UnitDamaged", "UnitFinished", "UnitGiven", "UnitTaken",
-	"UnitFromFactory", "UnitEnteredLos", "UnitLeftLos", "MapDrawCmd", "AddConsoleLine", "RecvLuaMsg", "PlayerAdded", "FontsChanged", "ApmEvent" }) do
+	"UnitFromFactory", "UnitEnteredLos", "UnitLeftLos", "AddConsoleLine", "RecvLuaMsg", "PlayerAdded", "FontsChanged", "ApmEvent" }) do
 	widget[name] = function(_, ...) return S.forward(name, ...) end
 end

@@ -5,7 +5,7 @@
 ### Which build to install and test
 
 The file in `standalone/` is the compact GitHub download. On stock BAR it
-uses native Unit Details, Catching Up, Vote, map-marker, music, and Player-TV
+uses native Unit Details, Catching Up, Vote, music, and Player-TV
 controls when the native Scouter integration APIs are unavailable. The stock
 Chat fallback shows new parsed messages in Scouter's Chat window and uses
 BAR's native editor for typing and autocomplete. To test the compact build with Scouter's versions of those
@@ -221,9 +221,9 @@ source and the rebuilt download together so the raw GitHub link stays current.
   the resizable window, card placement and styling, and keeps blur off. Older
   BAR builds retain the native Unit Details widget.
 
-- [x] **Clear Map Markers** — BAR owns the eraser button, one-time clearing,
-  and continuous clearing. Scouter supplies its toolbar position. Older BAR
-  builds keep the stock eraser button.
+- [x] **Clear Map Markers** — Scouter draws the toolbar eraser and uses BAR's
+  marker clearing command and effects hook. Ctrl-click toggles continuous
+  clearing. BAR's native eraser returns when Scouter is off.
 - [x] **Orientation and saved sizes** — Player Details and Team Armies share
   their orientation toggle drawing and per-mode size restore. They keep their
   own size limits and existing saved layouts.
