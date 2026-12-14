@@ -69,6 +69,11 @@ function S.cleanLayoutSnapshot(source)
 							end
 						end
 					end
+				elseif field == "barVisibility" and type(value) == "table" then
+					panel[field] = {}
+					for key, enabled in pairs(value) do
+						if type(key) == "string" and #key <= 32 and type(enabled) == "boolean" then panel[field][key] = enabled end
+					end
 				elseif field == "nameMode" then
 					if value == "Full" or value == "Short" or value == "Color" then panel[field] = value end
 				elseif field == "scaleMultiplier" then

@@ -31,6 +31,7 @@ const sourceFiles = [
 	"panels/events.lua.inc",
 	"panels/replay_controls.lua.inc",
 	"panels/votes.lua.inc",
+	"panels/help.lua.inc",
 	// Profiles and takeover code run after all panel factories are defined.
 	"runtime/components.lua.inc",
 	"layout/defaults.lua.inc",

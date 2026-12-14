@@ -15,6 +15,22 @@ folder. Record which artifact, game build, and native fallbacks were
 active when taking profiler readings. Compare the installed file hash
 against the generated download before attaching results to a release.
 
+### v2.0 Stable Release — December 14, 2026
+
+The single-file widget is labeled v2.0 Stable Release in the Widget Selector.
+This build retains the verified shared panel controls, layout and performance
+improvements, adds panel-specific Info windows and individual Team Armies bar
+switches, and restores BAR's ally-chat colors in Scouter's custom chat window.
+Team chat is green for the viewed alliance and peach for other alliances;
+colors are recalculated when the viewed alliance changes, including history
+and wrapped lines. All-chat and spectator colors retain their existing rules.
+
+Validation: Lua 5.1 compilation, source-to-artifact equality and 28 standalone
+regression assertions passed. The full pinned repository suite was unavailable.
+In-game visual confirmation of the latest chat fix and bar switches remains
+open. Further Armies tug-of-war display changes are a separate follow-up; the
+checklist below retains the remaining checks rather than implying completion.
+
 ### 1.1 — Performance Overhaul
 
 Scouter reuses unchanged roster drawing, Player Details icons and badges,
@@ -23,6 +39,10 @@ its text and reuses label measurements. Replay preset buttons, roster readouts,
 and the music background also reuse drawing. The user reports late-game FPS
 stayed between 56 and 62 with Scouter both on and off, with no noticeable
 difference. Exact scene, speed, duration and profiler timings were not recorded.
+
+The calculation help content and shared Info window live in
+`source/panels/help.lua.inc`. Its shared menu-button helpers live in
+`source/window.lua.inc`; no additional installation file is required.
 
 Edit the files in [`source/`](source). Shared window mechanics are in
 `window.lua.inc`, calculation code is in `model/`, and layout presets and
@@ -142,7 +162,7 @@ for a matched performance comparison or an unobserved match event.
   behavior alone. Dragging, resizing and custom fixed placement are excluded
   from the stock single-file release checklist. Do not bundle duplicate native
   controllers just to provide movement.
-- [x] **Automated local checks** — 26 standalone assertion cases pass, including
+- [x] **Automated local checks** — 27 standalone assertion cases pass, including
   menu geometry and immediate roster-toggle repaint. Lua 5.1 compilation and
   source-to-release assembly checks pass. This is not the full pinned Busted,
   formatting or type-checking suite.
@@ -153,16 +173,28 @@ for a matched performance comparison or an unobserved match event.
 
 #### Remaining release checks
 
-- [ ] **Per-panel calculation Info** — Add an Info button to the buttons section
-  of Adjust UI for panels with bars or calculated statistics. Explain what each
-  bar measures, its units, how its values and percentages are calculated, and
-  what its colors and comparison markers mean. Cover Team Armies metrics,
-  stacked/pair/player comparisons, Player Details energy and army composition,
-  and Focus duration bars; explain Scouter's Army/Eco/BP and Focus estimates as
-  relevant. Include refresh/analysis periods and visibility limitations. Keep
-  the explanation readable and scrollable, with an obvious way to close it,
-  and verify it against the actual calculation code. Preserve the existing
-  sliders → switches → buttons ordering.
+- [ ] **Team Armies tug-of-war display methods** — Review and refine how the
+  comparison bars present each metric, including the split, values and lead
+  indicators. Agree on the desired changes before implementation and preserve
+  the existing team/player and multi-team comparison options.
+- [x] **Individual Team Armies bar controls** — Adjust UI has saved switches for
+  metal/energy income, cumulative metal/energy production, Army Value, Build
+  Power, damage, recent losses, Land, Air, Sea and map control. Hidden rows
+  compact the display in both orientations and comparison modes. The existing
+  Team bars group button preserves individual choices. Sliders → switches →
+  buttons ordering is retained. Standalone assertions cover each switch,
+  restored settings, the group button and the all-hidden state; in-game visual
+  verification remains pending.
+- [x] **Per-panel calculation Info** — Info buttons in Adjust UI open one shared
+  explanation window for Scouter, Team Armies, Player Details, Events, Chat,
+  Unit Details and Replay Controls. The window supports wrapped text, folding
+  section headings, scrolling, dragging, resizing, font/opacity/Bold controls,
+  and Close. Opening it closes the source Adjust UI menu. Its text documents
+  calculation differences, units, shares, markers, refresh periods and visibility
+  limits; content wrapping is cached and closed help performs no panel work.
+- [ ] **Info window visual check** — Open each panel's topic, check readability
+  and wrapping at small/large fonts, scroll/fold sections, resize/drag, and Close.
+  Confirm each button opens the correct topic without changing source settings.
 - [ ] **Takeover and restoration** — Check on/off/on with the current local
   artifact. Confirm stock panels return, Chat accepts input, and Scouter resumes
   without duplicate panels or messages. Earlier results do not certify the

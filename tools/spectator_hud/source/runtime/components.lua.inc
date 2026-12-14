@@ -10,7 +10,7 @@ S.nativeWidgets = {
 	gui_advplayerslist_unittotals = "AdvPlayersList Unit Totals",
 	gui_buildmenu = "Build menu", gui_gridmenu = "Grid menu", gui_ordermenu = "Order menu", gui_scouter = "Scouter",
 }
-S.componentOrder = { "core", "events", "vote", "teamArmy", "clock", "totals", "music", "rejoin", "camera", "clear", "info", "chat", "indicators", "player", "replay" }
+S.componentOrder = { "core", "events", "vote", "teamArmy", "clock", "totals", "music", "rejoin", "camera", "clear", "info", "chat", "indicators", "player", "replay", "help" }
 if Spring.IsReplay() then
 	S.nativeWidgets.gui_replaybuttons = "Replay buttons"
 end

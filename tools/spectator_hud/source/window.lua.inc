@@ -465,6 +465,40 @@ function S.windowShell.adjustTextSize()
 	return 12
 end
 
+function S.openPanelInfo(topic)
+	local help = S.children and S.children.help
+	if not help or not help.Open then return false end
+	help:Open(topic)
+	return true
+end
+
+function S.windowShell.infoBounds(window, scale)
+	scale = scale or window.toolbarScale
+	local left = window.left + (window.infoLeft or 8) * scale
+	local center = window.controlsTop - (window.infoDrop or 61) * scale
+	return left, center - 10 * scale, left + 80 * scale, center + 10 * scale
+end
+
+function S.windowShell.drawInfoButton(window, draw, label, scale)
+	scale = scale or window.toolbarScale
+	local left, bottom, right, top = S.windowShell.infoBounds(window, scale)
+	if draw and draw.Button then draw.Button(left, bottom, right, top) end
+	label("Info", (left + right) / 2, top - 14 * scale, S.windowShell.adjustTextSize(), "oc")
+end
+
+function S.windowShell.overInfoButton(window, x, y, scale)
+	local left, bottom, right, top = S.windowShell.infoBounds(window, scale)
+	return x >= left and x <= right and y >= bottom and y <= top
+end
+
+function S.windowShell.pressInfoButton(window, topic, x, y, scale)
+	if not S.windowShell.overInfoButton(window, x, y, scale) then return false end
+	if not S.openPanelInfo(topic) then return false end
+	window.adjusting = false
+	S.windowShell.release(window)
+	return true
+end
+
 function S.windowShell.setOrientation(window, vertical, defaultWidth, defaultHeight)
 	window.orientationSizes[window.vertical and "vertical" or "horizontal"] = { width = window.width, height = window.height }
 	window.vertical = vertical
@@ -658,8 +692,8 @@ function S.windowShell.drawHeading(window, options, font)
 		local size = S.windowShell.adjustTextSize()
 		font:Print(opacityLabel, window.left + 8 * scale, window.header - options.opacityLabelDrop * scale, size * scale, "o")
 	end
-	local visibility = window.hidden and "Show" or "Hide"
-	if options.titleKey then
+	local visibility = options.close and "Close" or (window.hidden and "Show" or "Hide")
+	if options.titleKey and not options.close then
 		visibility = BAR.I18N(window.hidden and "ui.scouter.show" or "ui.scouter.hide", { default = visibility })
 	end
 	paintShellButton(font, visibility,
@@ -694,6 +728,13 @@ function S.attachWindowShell(widget, window, options)
 			and y >= math.min(window.bottom, window.contentTop)
 	end
 
+	function widget:GetTooltip(x, y)
+		if window.adjusting and options.infoTopic ~= false and S.windowShell.overInfoButton(window, x, y) then
+			return "Open this panel's explanations and calculations."
+		end
+		return ""
+	end
+
 	function widget:DrawScreen()
 		if not layout() then return end
 		local hitBottom = math.min(window.bottom, window.contentTop)
@@ -708,13 +749,15 @@ function S.attachWindowShell(widget, window, options)
 				S.drawPanelBackground(window.left, window.contentTop, window.right, window.header, window.opacity, true)
 			end
 			S.windowShell.drawSliders(window, options.key, window.header - options.fontSliderDrop * scale, fade.knobHeight)
-			S.windowShell.drawBold(window, draw, function(value, x, y, size, align)
+			local function label(value, x, y, size, align)
 				font:Begin()
 				font:SetTextColor(1, 1, 1, 1)
 				font:SetOutlineColor(0, 0, 0, 1)
 				font:Print(value, x, y, size * scale, align)
 				font:End()
-			end, 80, scale)
+			end
+			S.windowShell.drawBold(window, draw, label, 80, scale)
+			if options.infoTopic ~= false then S.windowShell.drawInfoButton(window, draw, label, scale) end
 		end
 
 		if not window.hidden and options.drawControls then options.drawControls(draw) end
@@ -732,8 +775,13 @@ function S.attachWindowShell(widget, window, options)
 	function widget:MousePress(x, y, button)
 		if button ~= 1 or not self:IsAbove(x, y) then return false end
 		if y >= window.header then
+			if options.close and x >= window.right - 134 * window.toolbarScale and x <= window.right - 86 * window.toolbarScale then
+				options.close()
+				return true
+			end
 			S.windowShell.pressHeader(window, x, y, options.adjustEdge)
 		elseif window.adjusting and y >= window.contentTop then
+			if options.infoTopic ~= false and S.windowShell.pressInfoButton(window, options.infoTopic or options.key, x, y) then return true end
 			if S.windowShell.overBold(window, x, y, 80, window.toolbarScale) then
 				window.bold = not window.bold
 			else
@@ -742,8 +790,8 @@ function S.attachWindowShell(widget, window, options)
 		elseif not window.hidden then
 			if resize and S.cornerDirection(x, y, window.left, window.bottom, window.right, window.scale) then
 				S.windowShell.beginResize(window, x, y)
-			elseif options.scrollbar then
-				S.pressContentScrollbar(window, x, y)
+			elseif options.scrollbar and S.pressContentScrollbar(window, x, y) then
+				return true
 			elseif options.pressContent then
 				options.pressContent(x, y)
 			end

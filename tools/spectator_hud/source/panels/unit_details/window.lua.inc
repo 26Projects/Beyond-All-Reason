@@ -81,6 +81,9 @@ local function drawUnitAdjust(label)
 		shell.drawBold(unitWindow, draw, function(value, x, y, size, align)
 			label(value, x, y, shell.adjustTextSize() * scale / unitWindow.toolbarScale, align)
 		end, 80, scale)
+		shell.drawInfoButton(unitWindow, draw, function(value, x, y, size, align)
+			label(value, x, y, shell.adjustTextSize() * scale / unitWindow.toolbarScale, align)
+		end, scale)
 	end
 	gl.Color(1, 1, 1, 1)
 end
@@ -143,6 +146,7 @@ function widget:IsAbove(x, y)
 end
 
 function widget:GetTooltip(x, y)
+	if unitWindow.adjusting and shell.overInfoButton(unitWindow, x, y, unitWindow.adjustScale) then return "Open this panel's explanations and calculations." end
 	if overUnitAdjust(x, y) then return "Adjust selected-unit opacity and bold" end
 	if not unitWindow.hidden and S.cornerDirection(x, y, unitWindow.left, unitWindow.bottom, unitWindow.right, unitWindow.scale) then return "Drag to resize selected-unit details" end
 	if y >= unitWindow.header then
@@ -163,6 +167,7 @@ function widget:MousePress(x, y, button)
 		return false
 	end
 	if overUnitAdjust(x, y) then
+		if button == 1 and shell.pressInfoButton(unitWindow, "info", x, y, unitWindow.adjustScale) then return true end
 		if button == 1 then
 			if shell.overBold(unitWindow, x, y, 80, unitWindow.adjustScale) then
 				unitWindow.bold = not unitWindow.bold

@@ -10,6 +10,7 @@ S.layoutFields = {
 	music = { "x", "y", "width", "height" },
 	vote = { "x", "y" },
 	replay = { "x", "y" },
+	help = { "x", "y", "width", "height" },
 }
 
 function S.layoutCopy(value)
@@ -84,10 +85,10 @@ S.layoutDisplayOptions = {
 	core = { "showResources", "showValues", "showFocus", "playerIdentityOptions", "rosterNameModes", "bold", "scaleMultiplier" },
 	chat = { "showTimestamps", "nameMode", "bold" },
 	player = { "showLabs", "showUnits", "nameMode", "bold" },
-	teamArmy = { "showLabels", "showMetrics", "bold", "comparePlayers" },
+	teamArmy = { "showLabels", "showMetrics", "bold", "comparePlayers", "barVisibility" },
 	info = { "bold" },
 	events = { "bold" },
-	replay = { "bold" },
+	replay = { "bold" }, help = { "bold" },
 }
 S.layoutNativeDisplayOptions = {
 	info = { "showBuilderBuildlist", "displayMapPosition", "alwaysShow" },
@@ -101,7 +102,7 @@ S.layoutOpacityFields = {
 	teamArmy = "opacity",
 	player = "opacity",
 	info = "opacity",
-	replay = "opacity",
+	replay = "opacity", help = "opacity",
 }
 
 function S.captureResolutionLayout()

@@ -7,7 +7,7 @@ local definitions = S.playerModel.definitions(UnitDefs, S.model.definitions(Unit
 local data, rows, apm, expanded = nil, {}, {}, {}
 local hits, hitCount = {}, 0
 local iconGrid = { cells = {}, count = 0 }
-panel.boldDrop, panel.boldLeft = 109, 8
+panel.boldDrop, panel.boldLeft, panel.infoDrop, panel.infoLeft = 109, 8, 109, 260
 local shell = S.windowShell
 local header = { titleDrop = 17, buttonDrop = 16 }
 local fade = { left = 66, width = 80, drop = 13 }
@@ -476,6 +476,7 @@ local function drawAdjust()
 		label(BAR.I18N("ui.scouter.team_armies_vertical", { default = "Vertical" }), toggleLeft, toggleY - 3 * scale, 10, "o")
 		shell.drawOrientationToggle(draw, label, toggleLeft + 94 * scale, toggleY, scale, panel.vertical)
 		shell.drawSliders(panel, "player", panel.controlsTop - 37 * scale, 4, scale)
+		shell.drawInfoButton(panel, draw, label, scale)
 	end
 	gl.Color(1, 1, 1, 1)
 end
@@ -641,6 +642,7 @@ function widget:DrawScreen()
 end
 
 function widget:GetTooltip(x, y)
+	if panel.adjusting and shell.overInfoButton(panel, x, y, panel.adjustScale) then return "Open this panel's explanations and calculations." end
 	if panel.adjusting and x >= panel.left and x <= panel.right and y >= panel.controlsBottom and y <= panel.controlsTop then
 		local scale = panel.adjustScale
 		if shell.overBold(panel, x, y, 80, scale) then return "Switch between regular and bold player-panel fonts" end
@@ -679,6 +681,7 @@ function widget:MousePress(x, y, button)
 	local scale = panel.scale
 	if panel.adjusting and x >= panel.left and x <= panel.right and y >= panel.controlsBottom and y <= panel.controlsTop then
 		local adjustScale = panel.adjustScale
+		if shell.pressInfoButton(panel, "player", x, y, adjustScale) then return true end
 		if shell.pressOpacity(panel, x, y, 8, adjustScale) then return true end
 		local row = (panel.controlsTop - y) / adjustScale
 		local column = (x - panel.left) / adjustScale

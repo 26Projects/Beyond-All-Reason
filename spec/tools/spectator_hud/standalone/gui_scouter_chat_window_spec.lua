@@ -48,4 +48,25 @@ describe("Scouter Chat window", function()
 		assert.is_false(env.widget:TextInput("ignored"))
 		assert.equals("draft", typed)
 	end)
+	it("restores team-chat colors relative to the viewed alliance without changing other channels", function()
+		local file = assert(io.open(path, "rb"))
+		local source = file:read("*a")
+		file:close()
+		local green, peach, white, yellow = "\255\001\255\001", "\255\255\178\114", "\255\255\255\255", "\255\255\255\001"
+		local viewedAlly = 0
+		local env = setmetatable({ state = {}, teamChatColor = function(ally)
+			return ally == viewedAlly and green or peach
+		end }, { __index = _G })
+		local code = assert(source:match("(function state.scouterMessageText%(item%).-)function state.scouterLayout"))
+		setfenv(assert(loadstring(code)), env)()
+		local text = env.state.scouterMessageText
+		assert.equals(green .. "team message", text({ teamChatAllyTeamID = 0, text = "team message" }))
+		assert.equals(peach .. "other alliance", text({ teamChatAllyTeamID = 1, text = "other alliance" }))
+		viewedAlly = 1
+		assert.equals(peach .. "team message", text({ teamChatAllyTeamID = 0, text = "team message" }))
+		assert.equals(green .. "wrapped continuation", text({ teamChatAllyTeamID = 1, text = "wrapped continuation" }))
+		assert.equals(white .. "all chat", text({ text = white .. "all chat" }))
+		assert.equals(yellow .. "spectators", text({ text = yellow .. "spectators" }))
+		assert.equals("uncolored", text({ text = "uncolored" }))
+	end)
 end)

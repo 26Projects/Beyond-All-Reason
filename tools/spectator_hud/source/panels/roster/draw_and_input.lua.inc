@@ -321,6 +321,8 @@ local function handlePanelControls(x, y)
 			if x >= hit.left and x <= hit.right and math.abs(y - hit.y) <= 9 * toolbarScale then
 				if hit.action == "windows" then
 					rowLayout.windowControls = not rowLayout.windowControls
+				elseif hit.action == "info" then
+					if S.openPanelInfo("core") then adjusting = false; layout() end
 				elseif hit.action == "export" then
 					S.exportLayouts()
 				elseif hit.action == "import" then

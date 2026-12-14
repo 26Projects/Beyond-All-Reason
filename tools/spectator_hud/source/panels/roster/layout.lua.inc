@@ -432,6 +432,7 @@ local function drawLayoutActions()
 		button(BAR.I18N("ui.scouter.layout_windows", { default = "Windows" }), y, first, first + width - 4 * toolbarScale, "windows")
 		button(BAR.I18N("ui.scouter.layout_export", { default = "Export Layouts" }), y, first + width, first + width * 2 - 4 * toolbarScale, "export")
 		button(BAR.I18N("ui.scouter.layout_import", { default = "Import Layouts" }), y, first + width * 2, first + width * 3 - 4 * toolbarScale, "import")
+		button("Info", rowLayout.toolbarBottom - 245 * toolbarScale, first, first + width - 4 * toolbarScale, "info")
 	end
 	for extra = #hits, index + 1, -1 do hits[extra] = nil end
 end

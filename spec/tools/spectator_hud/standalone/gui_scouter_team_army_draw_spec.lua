@@ -48,7 +48,12 @@ describe("Scouter Team Armies drawing", function()
 				end },
 				bars = {
 					definitions = noop,
-					metrics = { { key = "metalIncome", label = "M/s" } },
+					metrics = {
+						{ key = "metalIncome", label = "M/s" }, { key = "energyIncome", label = "E/s" },
+						{ key = "metalProduced", label = "MP" }, { key = "energyProduced", label = "EP" },
+						{ key = "armyValue", label = "AV" }, { key = "buildPower", label = "BP" },
+						{ key = "damageDealt", label = "Dmg" }, { key = "mapControl", label = "Map", percent = true },
+					},
 					collect = function()
 						return bars
 					end,
@@ -162,12 +167,12 @@ describe("Scouter Team Armies drawing", function()
 
 		local top, left, _, right = (unpack or table.unpack)(env.WG.scouterTeamArmy.GetPosition())
 		widget:MousePress(right - 39, top - 10, 1)
-		widget:MousePress(left + 100, top - 168, 1)
+		widget:MousePress(left + 100, top - 300, 1)
 		popupTop = nil
 		widget:DrawScreen()
 		assert.equals(selectionBottom, popupTop)
 		assert.is_true(sideColors["1:0:0"] and sideColors["0:0:1"])
-		widget:MousePress(left + 100, top - 205, 1)
+		widget:MousePress(left + 100, top - 337, 1)
 		local config = widget:GetConfigData()
 		assert.equals("comparison", config.viewMode)
 		assert.equals(2, config.leftAlly)
@@ -175,29 +180,90 @@ describe("Scouter Team Armies drawing", function()
 		widget:MousePress(left + 110, top - 85, 1)
 		assert.is_false(widget:GetConfigData().vertical)
 		top, left = (unpack or table.unpack)(env.WG.scouterTeamArmy.GetPosition())
-		widget:MousePress(left + 245, top - 144, 1)
+		widget:MousePress(left + 245, top - 276, 1)
 		assert.is_true(widget:GetConfigData().comparePlayers)
 		assert.equals(1, individualSamples)
 		printed = {}
 		widget:DrawScreen()
 		assert.is_true(printed["\255\165\245\170Players"] and printed["Left: Player 1"] and printed["Right: Player 2"])
-		widget:MousePress(left + 100, top - 168, 1)
+		widget:MousePress(left + 100, top - 300, 1)
 		popupTop = nil
 		widget:DrawScreen()
 		assert.equals(selectionBottom, popupTop)
-		widget:MousePress(left + 100, top - 205, 1)
+		widget:MousePress(left + 100, top - 337, 1)
 		local playerConfig = widget:GetConfigData()
 		assert.equals(2, playerConfig.leftPlayerTeam)
 		assert.equals(config.leftAlly, playerConfig.leftAlly)
-		widget:MousePress(left + 157, top - 144, 1)
+		widget:MousePress(left + 157, top - 276, 1)
 		assert.is_false(widget:GetConfigData().comparePlayers)
 		assert.equals(config.leftAlly, widget:GetConfigData().leftAlly)
 
-		widget:MousePress(left + 330, top - 168, 1)
+		widget:MousePress(left + 330, top - 300, 1)
 		popupTop = nil
 		widget:DrawScreen()
 		assert.equals(selectionBottom, popupTop)
-		widget:MousePress(left + 330, top - 188, 1)
+		widget:MousePress(left + 330, top - 320, 1)
 		assert.equals(0, widget:GetConfigData().rightAlly)
+		local opened
+		env.S.children = { help = { Open = function(_, topic) opened = topic end } }
+		top, left = (unpack or table.unpack)(env.WG.scouterTeamArmy.GetPosition())
+		assert.is_true(widget:MousePress(left + 40, top - 241, 1))
+		assert.equals("teamArmy", opened)
+		printed = {}; widget:DrawScreen()
+		assert.is_nil(printed.Info)
+
+		local keys = { "metalIncome", "energyIncome", "metalProduced", "energyProduced", "armyValue", "buildPower",
+			"damageDealt", "armyLosses", "Land", "Air", "Sea", "mapControl" }
+		local drawnMetrics = {}
+		env.S.drawMetricIcon = function(metric) drawnMetrics[metric.key] = true end
+		widget:SetConfigData({ gameID = "test", vertical = true, viewMode = "stacked", showLabels = true })
+		widget:DrawScreen()
+		local normalTop, _, normalBottom = (unpack or table.unpack)(env.WG.scouterTeamArmy.GetPosition())
+		local normalHeight = normalTop - normalBottom
+		local function openAdjust()
+			local top, left, _, right = (unpack or table.unpack)(env.WG.scouterTeamArmy.GetPosition())
+			assert.is_true(widget:MousePress(right - 39, top - 10, 1))
+			widget:DrawScreen()
+			return (unpack or table.unpack)(env.WG.scouterTeamArmy.GetPosition())
+		end
+		for index, key in ipairs(keys) do
+			local top, left = openAdjust()
+			local x = left + 201 + ((index - 1) % 2) * 227
+			local y = top - 109 - math.floor((index - 1) / 2) * 22
+			assert.is_true(widget:MousePress(x, y, 1))
+			assert.is_false(widget:GetConfigData().barVisibility[key])
+			openAdjust()
+			printed, drawnMetrics = {}, {}; widget:DrawScreen()
+			if key == "Land" or key == "Air" or key == "Sea" then assert.is_nil(printed[key])
+			else assert.is_nil(drawnMetrics[key]) end
+			local shownTop, _, shownBottom = (unpack or table.unpack)(env.WG.scouterTeamArmy.GetPosition())
+			assert.is_true(shownTop - shownBottom < normalHeight)
+			top, left = openAdjust()
+			assert.is_true(widget:MousePress(left + 201 + ((index - 1) % 2) * 227,
+				top - 109 - math.floor((index - 1) / 2) * 22, 1))
+			assert.is_true(widget:GetConfigData().barVisibility[key] ~= false)
+			openAdjust()
+		end
+
+		local hidden = {}; for _, key in ipairs(keys) do hidden[key] = false end
+		widget:SetConfigData({ gameID = "test", vertical = false, barVisibility = hidden })
+		printed, drawnMetrics = {}, {}; widget:DrawScreen()
+		assert.is_true(printed["No bars selected"])
+		assert.is_nil(next(drawnMetrics))
+		local saved = widget:GetConfigData()
+		local restored = { paintCache = {} }
+		env.S.factories.teamArmy(restored)
+		restored:SetConfigData(saved)
+		restored:Initialize()
+		printed = {}; restored:DrawScreen()
+		assert.is_true(printed["No bars selected"])
+		for _, key in ipairs(keys) do assert.is_false(restored:GetConfigData().barVisibility[key]) end
+		saved.showMetrics = false
+		restored:SetConfigData(saved)
+		assert.is_false(restored:GetConfigData().barVisibility.metalIncome)
+		saved.showMetrics, saved.vertical, saved.gameID = true, true, "previous match"
+		restored:SetConfigData(saved)
+		printed = {}; restored:DrawScreen()
+		assert.is_true(printed["No bars selected"])
 	end)
 end)

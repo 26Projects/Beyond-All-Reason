@@ -5340,7 +5340,7 @@ end
 -- Appended inside the native chat factory to retain its parser, input and history.
 state.scouterWindow = {
 	x = 0.3, y = 0.85, width = 440, height = 180, fontSize = 10, bold = true, opacity = 0.8,
-	offset = 0, followLatest = true, rows = {}, console = false, showTimestamps = true, nameMode = "Full",
+	offset = 0, followLatest = true, rows = {}, console = false, showTimestamps = true, nameMode = "Full", infoDrop = 87,
 	nativePress = widget.MousePress, nativeMove = widget.MouseMove, nativeRelease = widget.MouseRelease,
 	nativeGetConfig = widget.GetConfigData, nativeSetConfig = widget.SetConfigData,
 	nativeKeyPress = widget.KeyPress,
@@ -5375,6 +5375,11 @@ function state.scouterName(item)
 	return name .. ": "
 end
 
+function state.scouterMessageText(item)
+	local allyTeamID = item.teamChatAllyTeamID
+	return allyTeamID ~= nil and teamChatColor(allyTeamID) .. item.text or item.text
+end
+
 function state.scouterLayout(hitTestOnly)
 	local window = state.scouterWindow
 	local width, height = Spring.GetViewGeometry()
@@ -5388,7 +5393,7 @@ function state.scouterLayout(hitTestOnly)
 	window.toolbarScale = S.toolbarScale(window.scale, size, 10, window.widthPixels, 320)
 	window.headerHeight = 24 * window.toolbarScale
 	local visibleHeight = window.hidden and window.headerHeight or window.heightPixels
-	local avoidanceHeight = window.adjusting and 100 * window.toolbarScale or 0
+	local avoidanceHeight = window.adjusting and 124 * window.toolbarScale or 0
 	if not chatShell.place(window, width, height, window.widthPixels, window.heightPixels, visibleHeight, avoidanceHeight) then return false end
 	window.bottom = window.top - window.heightPixels
 	if window.lastLeft ~= window.left or window.lastTop ~= window.top or window.lastWidth ~= window.widthPixels or window.lastHeight ~= window.heightPixels then
@@ -5396,7 +5401,7 @@ function state.scouterLayout(hitTestOnly)
 		if window.lastWidth ~= window.widthPixels then state.uiDirty = true end
 		window.lastLeft, window.lastTop, window.lastWidth, window.lastHeight = window.left, window.top, window.widthPixels, window.heightPixels
 	end
-	window.controlsTop, window.controlsBottom = window.header, window.header - 76 * window.toolbarScale
+	window.controlsTop, window.controlsBottom = window.header, window.header - 100 * window.toolbarScale
 	chatShell.adjustBounds(window, chatFade)
 	window.visibleBottom = window.hidden and window.header or window.bottom
 	if window.adjusting then window.visibleBottom = math.min(window.visibleBottom, window.controlsBottom) end
@@ -5422,9 +5427,9 @@ function state.scouterLayout(hitTestOnly)
 				local message = messages[#messages]
 				if item.gameFrame or not message or message.id ~= item.orgLineID then
 					message = { frame = item.gameFrame or 0, id = item.orgLineID, item = item,
-						name = state.scouterName(item), text = "\255\235\235\235" .. item.text }
+						name = state.scouterName(item), text = "\255\235\235\235" .. state.scouterMessageText(item) }
 					messages[#messages + 1] = message
-				else message.text = message.text .. " " .. item.text end
+				else message.text = message.text .. " " .. state.scouterMessageText(item) end
 			end
 		end
 		local rows = {}
@@ -5496,6 +5501,9 @@ function state.scouterDrawAdjust()
 	state.scouterUiText(window.bold and "Bold On" or "Bold Off", window.left + 154 * scale, window.controlsTop - 67 * scale, chatShell.adjustTextSize() * scale, "oc")
 	state.scouterUiText("Names: " .. window.nameMode, window.left + 53 * scale, window.controlsTop - 67 * scale, chatShell.adjustTextSize() * scale, "oc")
 	chatShell.drawSliders(window, "chat", window.controlsTop - 37 * scale, 4)
+	chatShell.drawInfoButton(window, draw, function(value, x, y, size, align)
+		state.scouterUiText(value, x, y, size * scale, align)
+	end, scale)
 	gl.Color(1, 1, 1, 1)
 end
 
@@ -5508,6 +5516,7 @@ function widget:IsAbove(x, y)
 end
 
 function widget:GetTooltip(x, y)
+	if state.scouterWindow.adjusting and chatShell.overInfoButton(state.scouterWindow, x, y) then return "Open Chat explanations." end
 	if not self:IsAbove(x, y) then return "" end
 	local window = state.scouterWindow
 	if not window.hidden and S.cornerDirection(x, y, window.left, window.bottom, window.right, window.scale) then return "Drag to resize chat" end
@@ -5604,6 +5613,7 @@ function widget:MousePress(x, y, button)
 		return true
 	end
 	if button == 1 and window.adjusting and overWindow and y >= window.controlsBottom and y <= window.controlsTop then
+		if chatShell.pressInfoButton(window, "chat", x, y) then return true end
 		if y <= window.controlsTop - 53 * window.toolbarScale then
 			if x >= window.left + 8 * window.toolbarScale and x <= window.left + 98 * window.toolbarScale then
 				window.nameMode = window.nameMode == "Full" and "Short" or window.nameMode == "Short" and "Color" or "Full"

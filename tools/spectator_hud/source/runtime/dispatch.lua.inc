@@ -7,12 +7,12 @@ S.windowControls = {
 	{ "clear", "clear_markers", "Clear Map Markers" }, { "rejoin", "catchup", "Catch-up Progress" },
 	{ "vote", "vote_window", "Votes and Team Resign" },
 }
-S.drawOrder = { "core", "music", "clear", "info", "chat", "player", "teamArmy", "events", "rejoin", "vote", "replay" }
-S.mouseOrder = { "replay", "vote", "events", "teamArmy", "player", "chat", "indicators", "info", "camera", "clear", "music", "core" }
+S.drawOrder = { "core", "music", "clear", "info", "chat", "player", "teamArmy", "events", "rejoin", "vote", "replay", "help" }
+S.mouseOrder = { "help", "replay", "vote", "events", "teamArmy", "player", "chat", "indicators", "info", "camera", "clear", "music", "core" }
 if Spring.IsReplay() then
 	S.windowControls[#S.windowControls + 1] = { "replay", "replay_controls", "Replay Controls" }
 end
-S.wheelOrder = { "events", "teamArmy", "player", "info", "chat", "core" }
+S.wheelOrder = { "help", "events", "teamArmy", "player", "info", "chat", "core" }
 function S.visibleChild(key)
 	local child = S.children[key]
 	if child and not child.disabled and (key == "core" or not S.hiddenWindows[key]) and (not S.headerComponents[key] or S.headerVisible(key)) then return child end

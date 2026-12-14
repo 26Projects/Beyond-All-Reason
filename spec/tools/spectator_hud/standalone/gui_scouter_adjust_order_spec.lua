@@ -15,8 +15,9 @@ describe("Scouter Adjust UI ordering", function()
 					opacity = 0.5, fontSize = 12, bold = true, vertical = true, nameMode = "Full",
 					fadeLeft = 10 + 66 * scale, fadeRight = 10 + 146 * scale, fadeY = 500 - 13 * scale,
 				}
-				if key == "player" then window.boldDrop, window.boldLeft = 109, 8 end
-				if key == "teamArmy" then window.boldDrop = 85 end
+				if key == "player" then window.boldDrop, window.boldLeft, window.infoDrop, window.infoLeft = 109, 8, 109, 260 end
+				if key == "teamArmy" then window.boldDrop, window.infoDrop = 85, 85 end
+				if key == "chat" then window.infoDrop = 87 end
 				local draw = {
 					Element = noop,
 					Button = function(left, bottom, right, top)
