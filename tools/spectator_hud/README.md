@@ -95,15 +95,20 @@ source and the rebuilt download together so the raw GitHub link stays current.
   font controls where supported.
 - [ ] **Roster and Team Armies** — Smoke-test both layouts, scrolling, roster
   toggles, team and player comparisons, and labels.
-- [ ] **Player Details color cleanup** — Add color markers before numeric values
-  where they identify a player or category. Review which labels and values use
-  the player color and which stay white for readability in both layouts.
+- [x] **Player Details color cleanup** — Keep labels and values white, with the
+  player color in the title and summary markers and Focus colors next to durations.
+- [x] Verify Player Details summary and Focus markers in the vertical layout
+  during a live spectator match after LuaUI reload.
+- [ ] Verify Player Details markers and spacing in the horizontal layout.
 - [ ] **Player Details and Unit Details** — Switch players, scroll and click
   unit icons, and verify hover and selected unit cards update.
 - [ ] **Chat and Events** — Check timestamps, emoji, and scroll position during
   a resize. Verify Events history scrolling and that first geo, fusion, and AFUS
   appear once per player in game.
-  Verify that the Events tab uses the new milestone colors for fusion, AFUS, and geo.
+- [x] **Power milestone colors** — Verify distinct geo, fusion, and AFUS colors
+  in Lua and install the milestone tracker and colors in the local widget.
+- [ ] Verify the three milestone colors in the live Events panel. The live check
+  saw lab and commander events but no completed power milestone.
 - [ ] **Music and Replay Controls** — Verify track updates and exercise speed,
   pause, and resume in a short replay.
 
@@ -117,6 +122,9 @@ source and the rebuilt download together so the raw GitHub link stays current.
   The swings repeat rhythmically. Two captures showed 7.4% CPU at 654 kB/s and
   9.2% CPU at 2336 kB/s. Time several cycles with a fixed camera and pointer,
   then compare the interval with scheduled refreshes and cache rebuilds.
+- [x] Extend `/scouterprofile` with per-panel Update and GameFrame totals,
+  peak duration, and mean spacing between calls taking at least 1 ms.
+- [ ] Capture an updated `/scouterprofile` report while the cycling is visible.
 - [ ] **Live pointer and allocations** — Move the pointer across panels away
   from the Scouter switch. Capture natural IsAbove calls and use Widget Selector
   for allocation rates. Measure roster overlays separately from cached rows.
@@ -132,9 +140,12 @@ source and the rebuilt download together so the raw GitHub link stays current.
 - [ ] **Team Armies horizontal wrapping** — Let team entries wrap in horizontal
   mode. Verify in game with many teams, narrow and wide windows, and resizing.
 
-- [ ] **Adjust UI** — Share placement and hit bounds for the font, opacity,
-  and bold controls in Player Details and Team Armies.
-- [ ] **Default layouts** — Refine the 1366 × 768, 1920 × 1080, and 3440 × 1440 presets.
+- [x] **Adjust UI** — Share font and opacity slider drawing and use the same
+  Bold bounds for drawing and clicks in Player Details and Team Armies.
+- [ ] Verify the shared Adjust UI controls in game at narrow and wide panel sizes.
+- [x] **Default layout fallback** — Verify the three presets against the saved
+  defaults and use the closest preset for panels missing from a saved layout.
+- [ ] Visually check the 1366 × 768, 1920 × 1080, and 3440 × 1440 presets in game.
 - [ ] **Target the measured bottleneck** — If pregame remains slow, split roster row
   and toolbar rebuild measurements. If roster overlays or match-data scans are
   costly, reduce their work while preserving Focus and army-loss sampling. Repeat
@@ -142,6 +153,21 @@ source and the rebuilt download together so the raw GitHub link stays current.
 - [ ] **Conditional improvements** — If drag or resize spikes, measure an outline
   preview. Consider an optional Performance mode if the matched replay still shows
   a substantial gap.
+
+#### 4. Low-priority concepts
+
+##### Spec Chatter
+
+- [ ] Explore a spectator window for predictions posted
+  through chat, such as `!sc <player> is going to build an AFUS`. Consider
+  letting spectators vote Yes or No or react to a prediction in another way.
+
+##### Golden Cow Farmer integration
+
+- [ ] Reuse the golden reward icons and
+  place each category icon beside its first-place player in the Scouter roster.
+  Show the cow icons when one player leads all three categories. Limit Scouter
+  to these leader icons and leave out the separate displays and per-player stat tracking.
 
 ### Completed code compaction
 

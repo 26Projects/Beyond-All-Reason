@@ -11,6 +11,29 @@ describe("Scouter window caches", function()
 	local source = file:read("*a")
 	file:close()
 
+	it("uses the drawn bold bounds and the adjustment scale for slider hits", function()
+		local button, fontSlider
+		local function noop() end
+		local env = setmetatable({
+			S = { drawFontSlider = function(_, _, _, scale) fontSlider = scale end },
+			gl = { Color = noop, Rect = noop },
+		}, { __index = _G })
+		loadSection(source, "(S%.windowShell = {}.-)function S%.windowShell.beginDrag", env)
+		local shell = env.S.windowShell
+		local window = {
+			left = 10, controlsTop = 100, toolbarScale = 1,
+			fadeLeft = 30, fadeRight = 90, fadeY = 70, opacity = 0.5,
+		}
+		shell.drawBold(window, { Button = function(...) button = { ... } end }, noop, 80, 0.5)
+		assert.is_true(shell.overBold(window, button[1], button[2], 80, 0.5))
+		assert.is_false(shell.overBold(window, button[1], button[2] - 1, 80, 0.5))
+		shell.drawSliders(window, "player", 40, 4, 0.5)
+		assert.equals(0.5, fontSlider)
+		assert.is_nil(shell.pressOpacity(window, 90, 75, 8, 0.5))
+		assert.is_true(shell.pressOpacity(window, 90, 74, 8, 0.5))
+		assert.equals(1, window.opacity)
+	end)
+
 	it("invalidates window drawing on a changed argument and falls back if compilation fails", function()
 		local compiled, painted, deleted, calls = 0, 0, 0, 0
 		local env = setmetatable({

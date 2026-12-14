@@ -415,12 +415,11 @@ local function drawAdjust(label, font)
 		gl.Texture(false); gl.Color(1, 1, 1, 1)
 		draw.Element(window.left, window.controlsBottom, window.right, window.controlsTop, 1, 1, 1, 1)
 		if draw.Button then
-			draw.Button(window.left + 162 * scale, window.controlsTop - 25 * scale, window.left + 214 * scale, window.controlsTop - 3 * scale)
 			draw.Button(window.left + 218 * scale, window.controlsTop - 25 * scale, window.left + 282 * scale, window.controlsTop - 3 * scale)
 			draw.Button(window.left + 286 * scale, window.controlsTop - 25 * scale, window.left + 354 * scale, window.controlsTop - 3 * scale)
 		end
 		label("Opacity", window.left + 8 * scale, window.controlsTop - 18 * scale, 10)
-		label(window.bold and "Bold On" or "Bold Off", window.left + 188 * scale, window.controlsTop - 18 * scale, 10, "oc")
+		shell.drawBold(window, draw, label, 52, scale)
 		label(BAR.I18N(window.showMetrics and "ui.scouter.team_metrics_on" or "ui.scouter.team_metrics_off", { default = window.showMetrics and "Team bars on" or "Team bars off" }), window.left + 320 * scale, window.controlsTop - 18 * scale, 10, "oc")
 		label(BAR.I18N(window.showLabels and "ui.scouter.labels_on" or "ui.scouter.labels_off", { default = window.showLabels and "Labels on" or "Labels off" }), window.left + 250 * scale, window.controlsTop - 18 * scale, 10, "oc")
 		local toggleY = window.controlsTop - 91 * scale - window.menuHeight
@@ -486,7 +485,7 @@ function widget:GetTooltip(x, y)
 		if y < window.controlsTop - 28 * window.toolbarScale then return "All teams: stacked shares. Compare: choose distinct left and right teams for tug-of-war bars." end
 		if x >= window.left + 286 * window.toolbarScale then return BAR.I18N("ui.scouter.team_metrics", { default = "Team comparison bars" }) end
 		if x >= window.left + 218 * window.toolbarScale then return BAR.I18N("ui.scouter.labels_hint", { default = "Show or hide army and metric labels" }) end
-		if x >= window.left + 162 * window.toolbarScale then return "Switch regular/bold team-army fonts" end
+		if shell.overBold(window, x, y, 52, window.toolbarScale) then return "Switch regular/bold team-army fonts" end
 		return "Team-army background opacity"
 	end
 	if y >= window.header and x >= window.adjustLeft and x <= window.adjustRight then return "Open/close team-army UI adjustments" end
@@ -693,9 +692,9 @@ function widget:MousePress(x, y, button)
 			sample()
 		elseif x >= window.left + 218 * window.toolbarScale and x <= window.left + 282 * window.toolbarScale then
 			window.showLabels = not window.showLabels
-		elseif x >= window.left + 162 * window.toolbarScale and x <= window.left + 214 * window.toolbarScale then window.bold = not window.bold
+		elseif shell.overBold(window, x, y, 52, window.toolbarScale) then window.bold = not window.bold
 		else
-			shell.pressOpacity(window, x, y)
+			shell.pressOpacity(window, x, y, 8)
 		end
 		return true
 	end

@@ -27,8 +27,16 @@ S.factories.events = function(widget)
 		return string.format("%02d:%02d", math.floor(seconds / 60), seconds % 60)
 	end
 
+	local powerColors = {
+		geo = { 0.38, 0.94, 0.77, 1 },
+		fusion = { 0.47, 0.77, 1, 1 },
+		afus = { 1, 0.58, 0.85, 1 },
+	}
+
 	local function eventColor(event)
-		if event.kind == "commander_died" then font:SetTextColor(0.95, 0.45, 0.40, 1)
+		local powerColor = event.kind == "power_milestone" and powerColors[event.milestone]
+		if powerColor then font:SetTextColor(unpack(powerColor))
+		elseif event.kind == "commander_died" then font:SetTextColor(0.95, 0.45, 0.40, 1)
 		elseif event.kind == "commander_selfd" then font:SetTextColor(1, 0.65, 0.25, 1)
 		elseif event.kind == "commander_resurrected" then font:SetTextColor(0.9, 0.5, 1, 1)
 		elseif event.kind == "started" or event.kind == "construction" then font:SetTextColor(0.35, 0.95, 0.45, 1)

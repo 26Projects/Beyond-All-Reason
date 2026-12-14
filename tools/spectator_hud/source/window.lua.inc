@@ -545,9 +545,26 @@ function S.windowShell.drawOpacity(window, scale, knobHeight)
 	gl.Rect(knob - 2 * scale, y - knobHeight * scale, knob + 2 * scale, y + knobHeight * scale)
 end
 
-function S.windowShell.drawSliders(window, key, fontSliderY, knobHeight)
-	S.drawFontSlider(key, window.left, fontSliderY, window.toolbarScale, window.fontSize)
-	S.windowShell.drawOpacity(window, window.toolbarScale, knobHeight)
+function S.windowShell.drawSliders(window, key, fontSliderY, knobHeight, scale)
+	scale = scale or window.toolbarScale
+	S.drawFontSlider(key, window.left, fontSliderY, scale, window.fontSize)
+	S.windowShell.drawOpacity(window, scale, knobHeight)
+end
+
+local function boldBounds(window, width, scale)
+	local left = window.left + 162 * scale
+	return left, window.controlsTop - 25 * scale, left + width * scale, window.controlsTop - 3 * scale
+end
+
+function S.windowShell.drawBold(window, draw, label, width, scale)
+	local left, bottom, right, top = boldBounds(window, width, scale)
+	if draw and draw.Button then draw.Button(left, bottom, right, top) end
+	label(window.bold and "Bold On" or "Bold Off", (left + right) / 2, top - 15 * scale, 10, "oc")
+end
+
+function S.windowShell.overBold(window, x, y, width, scale)
+	local left, bottom, right, top = boldBounds(window, width, scale)
+	return x >= left and x <= right and y >= bottom and y <= top
 end
 
 function S.windowShell.setOpacity(window, x)

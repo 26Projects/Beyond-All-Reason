@@ -53,5 +53,21 @@ describe("Scouter power milestones", function()
 		assert.equals("ui.scouter.first_fusion: Alpha", history[2].message)
 		assert.equals("ui.scouter.first_afus: Alpha", history[3].message)
 		assert.equals("ui.scouter.first_geo: Bravo", history[4].message)
+
+		local colorCode = assert(source:match("(local powerColors = .-)local function headerMetrics"))
+		local colors = {}
+		env.unpack = unpack or table.unpack
+		env.font = {
+			SetTextColor = function(_, r, g, b) colors[#colors + 1] = string.format("%.2f %.2f %.2f", r, g, b) end,
+		}
+		colorCode = colorCode .. "return eventColor"
+		local colorChunk = loadstring and setfenv(assert(loadstring(colorCode)), env)
+			or assert(load(colorCode, path, "t", env))
+		local paintColor = colorChunk()
+		for _, event in ipairs(history) do
+			paintColor(event)
+		end
+		assert.equals(colors[1], colors[4])
+		assert.is_true(colors[1] ~= colors[2] and colors[1] ~= colors[3] and colors[2] ~= colors[3])
 	end)
 end)

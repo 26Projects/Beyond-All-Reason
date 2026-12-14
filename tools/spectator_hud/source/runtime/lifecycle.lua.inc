@@ -79,7 +79,7 @@ function S.startComponents()
 	local snapshot = S.resolutionLayouts[resolution] or S.customDefaultLayouts[resolution]
 	if changedResolution then S.saveResolutionLayout() end
 	if changedResolution or needsDefaults then
-		snapshot = snapshot or S.builtInLayout(preset, width, height, uiScale)
+		snapshot = S.resolveLayout(preset, width, height, uiScale, snapshot)
 		S.restoreLayoutFonts(snapshot)
 		local hidden = type(snapshot) == "table" and snapshot.hiddenWindows
 		S.hiddenWindows = type(hidden) == "table" and S.layoutCopy(hidden) or {}

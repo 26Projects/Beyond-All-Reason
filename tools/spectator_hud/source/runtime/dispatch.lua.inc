@@ -31,11 +31,48 @@ function S.drawToolbarReadouts(collapsed)
 	if camera then camera:DrawScreen() end
 end
 
+local function profilePanel(key)
+	local panel = S.profile.panels[key]
+	if not panel then
+		panel = { draw = 0, draws = 0, hit = 0, hits = 0, rebuilds = 0 }
+		S.profile.panels[key] = panel
+	end
+	return panel
+end
+
+
+local function profileCallin(key, name, callback, child, ...)
+	local profile = S.profile
+	local panel = profilePanel(key)
+	local stats = panel[name]
+	if not stats then
+		stats = { total = 0, peak = 0, calls = 0, slow = 0 }
+		panel[name] = stats
+	end
+	local start = Spring.GetTimer()
+	callback(child, ...)
+	local duration = Spring.DiffTimers(Spring.GetTimer(), start)
+	stats.total = stats.total + duration
+	stats.peak = math.max(stats.peak, duration)
+	stats.calls = stats.calls + 1
+	if duration >= 0.001 then
+		local offset = Spring.DiffTimers(start, profile.start)
+		stats.slow = stats.slow + 1
+		stats.first = stats.first or offset
+		stats.last = offset
+	end
+end
+
 function S.forward(name, ...)
 	if S.phase ~= "active" then return end
+	local measure = S.profile and (name == "Update" or name == "GameFrame")
 	for _, key in ipairs(S.componentOrder) do
 		local child = S.children[key]
-		if child and not child.disabled and child[name] then child[name](child, ...) end
+		local callback = child and not child.disabled and child[name]
+		if callback then
+			if measure then profileCallin(key, name, callback, child, ...)
+			else callback(child, ...) end
+		end
 	end
 end
 
@@ -57,15 +94,6 @@ function widget:Shutdown()
 	S.stopComponents()
 end
 
-local function profilePanel(key)
-	local panel = S.profile.panels[key]
-	if not panel then
-		panel = { draw = 0, draws = 0, hit = 0, hits = 0, rebuilds = 0 }
-		S.profile.panels[key] = panel
-	end
-	return panel
-end
-
 local function finishProfile()
 	local profile = S.profile
 	local elapsed = math.max(0.001, Spring.DiffTimers(Spring.GetTimer(), profile.start))
@@ -76,6 +104,14 @@ local function finishProfile()
 		if panel then
 			Spring.Echo(string.format("[Scouter profile] %s draw %.2f ms/s (%d), hit %.2f ms/s (%d), cache rebuilds %d",
 				key, panel.draw * 1000 / elapsed, panel.draws, panel.hit * 1000 / elapsed, panel.hits, panel.rebuilds))
+			for _, name in ipairs({ "Update", "GameFrame" }) do
+				local stats = panel[name]
+				if stats then
+					local cadence = stats.slow > 1 and string.format(", %.2fs average spacing", (stats.last - stats.first) / (stats.slow - 1)) or ""
+					Spring.Echo(string.format("[Scouter profile] %s %s %.2f ms/s (%d), peak %.2f ms, %d calls >= 1 ms%s",
+						key, name, stats.total * 1000 / elapsed, stats.calls, stats.peak * 1000, stats.slow, cadence))
+				end
+			end
 		end
 	end
 	S.profile = nil

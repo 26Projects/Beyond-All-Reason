@@ -459,23 +459,21 @@ local function drawAdjust()
 		if draw and draw.Element then draw.Element(panel.left, panel.controlsBottom, panel.right, panel.controlsTop, 1, 1, 1, 1)
 		else gl.Color(0.1, 0.12, 0.14, 1); gl.Rect(panel.left, panel.controlsBottom, panel.right, panel.controlsTop) end
 		if draw and draw.Button then
-			draw.Button(panel.left + 162 * scale, panel.controlsTop - 23 * scale, panel.left + 242 * scale, panel.controlsTop - 3 * scale)
 			draw.Button(panel.left + 8 * scale, panel.controlsTop - 49 * scale, panel.left + 118 * scale, panel.controlsTop - 29 * scale)
 			draw.Button(panel.left + 126 * scale, panel.controlsTop - 49 * scale, panel.left + 252 * scale, panel.controlsTop - 29 * scale)
 			draw.Button(panel.left + 260 * scale, panel.controlsTop - 49 * scale, panel.left + 354 * scale, panel.controlsTop - 29 * scale)
 		end
 		label("Opacity", panel.left + 8 * scale, panel.controlsTop - 17 * scale, 10)
-		label(panel.bold and "Bold On" or "Bold Off", panel.left + 202 * scale, panel.controlsTop - 17 * scale, 10, "oc")
+		shell.drawBold(panel, draw, label, 80, scale)
 		label(panel.showLabs and "Labs On" or "Labs Off", panel.left + 63 * scale, panel.controlsTop - 43 * scale, 10, "oc")
 		label(panel.showUnits and "Total Units On" or "Total Units Off", panel.left + 189 * scale, panel.controlsTop - 43 * scale, 10, "oc")
-		S.drawFontSlider("player", panel.left, panel.controlsBottom + 12 * scale, scale, panel.fontSize)
 		local nameLabel = BAR.I18N("ui.scouter.player_names_" .. panel.nameMode:lower(), { default = "Names: " .. panel.nameMode })
 		label(nameLabel, panel.left + 307 * scale, panel.controlsTop - 43 * scale,
 			math.min(10, 84 / math.max(1, font:GetTextWidth(nameLabel))), "oc")
 		local toggleLeft, toggleY = panel.left + 274 * scale, panel.controlsTop - 17 * scale
 		label(BAR.I18N("ui.scouter.team_armies_vertical", { default = "Vertical" }), toggleLeft, toggleY - 3 * scale, 10, "o")
 		shell.drawOrientationToggle(draw, label, toggleLeft + 44 * scale, toggleY, scale, panel.vertical)
-		shell.drawOpacity(panel, scale, 4)
+		shell.drawSliders(panel, "player", panel.controlsBottom + 12 * scale, 4, scale)
 	end
 	gl.Color(1, 1, 1, 1)
 end
@@ -505,6 +503,13 @@ local function measuredWidth(value)
 	return width
 end
 
+local function drawValueMarker(x, y, size, red, green, blue)
+	if not red then return end
+	gl.Texture(false)
+	gl.Color(red, green, blue, 1)
+	gl.Rect(x, y + size * 0.12, x + size * 0.46, y + size * 0.58)
+end
+
 local function drawSummary(bodyTop, r, g, b)
 	local scale = panel.scale
 	hitCount = 0
@@ -527,16 +532,18 @@ local function drawSummary(bodyTop, r, g, b)
 				for index, value in ipairs(row.values) do
 					local width = usable * (index == 3 and 0.40 or 0.30)
 					local labelWidth = measuredWidth(value[1])
-					local combinedWidth = labelWidth + measuredWidth(value[2])
+					local combinedWidth = labelWidth + 0.75 + measuredWidth(value[2])
 					local size = math.min(panel.fontSize, (width - 4 * scale) / (math.max(1, combinedWidth) * scale))
 					local y = top - (15 + panel.fontSize - 11) * scale
-					text(value[1], start, y, size)
-					text(value[2], start + labelWidth * size * scale, y, size, "o", true)
+					local markerX = start + labelWidth * size * scale
+					text(value[1], start, y, size, "o", true)
+					drawValueMarker(markerX, y, size * scale, r, g, b)
+					text(value[2], markerX + 0.75 * size * scale, y, size, "o", true)
 					start = start + width
 				end
 			elseif row.kind == "text" or row.kind == "lab" then
 				local size = math.min(panel.fontSize, (columnWidth / scale - 30) / math.max(1, measuredWidth(row.text)))
-				text(row.text, left, top - (15 + panel.fontSize - 11) * scale, size)
+				text(row.text, left, top - (15 + panel.fontSize - 11) * scale, size, "o", true)
 				if row.factory then addPlayerHit(left, rowBottom, columnRight - 8 * scale, top, row.factory.unit) end
 			elseif row.kind == "energyHeader" or row.kind == "energy" then
 				local header = row.kind == "energyHeader"
@@ -550,14 +557,13 @@ local function drawSummary(bodyTop, r, g, b)
 				local sourceSize = math.min(panel.fontSize - (header and 1 or 0), usable * 0.36 / (math.max(1, measuredWidth(source)) * scale))
 				local valueSize = math.min(panel.fontSize - 1,
 					usable * 0.17 / (math.max(1, measuredWidth(count), measuredWidth(output), measuredWidth(share)) * scale))
-				text(source, left, y, sourceSize)
-				text(count, countRight, y, valueSize, "or", not header)
-				text(output, outputRight, y, valueSize, "or", not header)
-				text(share, left + usable, y, valueSize, "or", not header)
+				text(source, left, y, sourceSize, "o", true)
+				text(count, countRight, y, valueSize, "or", true)
+				text(output, outputRight, y, valueSize, "or", true)
+				text(share, left + usable, y, valueSize, "or", true)
 			elseif row.kind == "armyGraphic" then
-				local color = { r, g, b, 1 }
 				local chartRight = columnRight - 18 * scale
-				local tooltip = S.drawArmyGraphic(data, left, top, chartRight, font, panel.fontSize, scale, color)
+				local tooltip = S.drawArmyGraphic(data, left, top, chartRight, font, panel.fontSize, scale)
 				addPlayerHit(left, rowBottom, chartRight, top, nil, tooltip)
 			elseif row.kind == "focusList" then
 				local size = panel.fontSize - 1
@@ -566,15 +572,15 @@ local function drawSummary(bodyTop, r, g, b)
 				gl.Texture(false)
 				for index, entry in ipairs(row.entries) do
 					local cellLeft = left + (index - 1) * cellWidth
-					local nameX = cellLeft + 10 * scale
+					local nameX = cellLeft + 5 * scale
 					local durationRight = cellLeft + cellWidth - 4 * scale
 					local durationWidth = measuredWidth(entry.duration) * size * scale
-					local nameSize = math.min(size, (durationRight - durationWidth - nameX - 5 * scale)
+					local nameSize = math.min(size, (durationRight - durationWidth - nameX - 5 * scale - size * scale)
 						/ (math.max(1, measuredWidth(entry.name)) * scale))
 					local barRight = cellLeft + cellWidth - 2 * scale
 					drawFocusFill(cellLeft, barRight, y - 3 * scale, top - scale, entry)
-					gl.Color(entry.color[1], entry.color[2], entry.color[3], 1)
-					gl.Rect(cellLeft + 2 * scale, y + 2 * scale, cellLeft + 8 * scale, y + 8 * scale)
+					drawValueMarker(durationRight - durationWidth - size * scale * 0.75, y, size * scale,
+						entry.color[1], entry.color[2], entry.color[3])
 					text(entry.name, nameX, y, nameSize, "o", true)
 					text(entry.duration, durationRight, y, size, "or", true)
 				end
@@ -585,9 +591,11 @@ local function drawSummary(bodyTop, r, g, b)
 				local durationRight = barRight - 5 * scale
 				local nameX = left + 5 * scale
 				local durationWidth = measuredWidth(row.duration) * size * scale
-				local nameSize = math.min(size, (durationRight - durationWidth - nameX - 6 * scale) /
+				local nameSize = math.min(size, (durationRight - durationWidth - nameX - 6 * scale - size * scale) /
 					(math.max(1, measuredWidth(row.name)) * scale))
 				drawFocusFill(left, barRight, y - 3 * scale, top - scale, row)
+				drawValueMarker(durationRight - durationWidth - size * scale * 0.75, y, size * scale,
+					row.color[1], row.color[2], row.color[3])
 				text(row.name, nameX, y, nameSize, "o", true)
 				text(row.duration, durationRight, y, size, "or", true)
 
@@ -639,7 +647,7 @@ function widget:GetTooltip(x, y)
 			return x < panel.left + 122 * panel.adjustScale and "Show/hide labs and production queues" or "Show/hide total unit inventory"
 		end
 		if x >= panel.left + 318 * panel.adjustScale then return BAR.I18N("ui.scouter.team_armies_vertical_hint", { default = "Switch between one column and two columns" }) end
-		if x >= panel.left + 162 * panel.adjustScale and x <= panel.left + 242 * panel.adjustScale then return "Switch between regular and bold player-panel fonts" end
+		if shell.overBold(panel, x, y, 80, panel.adjustScale) then return "Switch between regular and bold player-panel fonts" end
 		return "Player-panel opacity: " .. math.floor(panel.opacity * 100 + 0.5) .. "%"
 	end
 	if y >= panel.controlsTop and x >= panel.right - 76 * panel.toolbarScale and x <= panel.right - 2 * panel.toolbarScale then return "Open/close player UI adjustments" end
@@ -674,9 +682,9 @@ function widget:MousePress(x, y, button)
 			end
 			layout()
 		elseif x >= panel.left + 318 * adjustScale and x <= panel.left + 354 * adjustScale then setPlayerVertical(not panel.vertical)
-		elseif x >= panel.left + 162 * adjustScale and x <= panel.left + 242 * adjustScale then panel.bold, dirty = not panel.bold, true
+		elseif shell.overBold(panel, x, y, 80, adjustScale) then panel.bold, dirty = not panel.bold, true
 		else
-			shell.pressOpacity(panel, x, y, nil, adjustScale)
+			shell.pressOpacity(panel, x, y, 8, adjustScale)
 		end
 		return true
 	end

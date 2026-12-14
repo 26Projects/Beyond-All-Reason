@@ -220,7 +220,7 @@ function rowLayout.observePowerMilestone(teamID, milestone, announce)
 	seen[milestone] = true
 	if announce then
 		local text = rowLayout.powerMessages[milestone]
-		insertHistory({ team = teamID, frame = Spring.GetGameFrame(), kind = "power_milestone",
+		insertHistory({ team = teamID, frame = Spring.GetGameFrame(), kind = "power_milestone", milestone = milestone,
 			message = BAR.I18N(text.key, { player = state.teams[teamID].name, default = text.default }) })
 	end
 end

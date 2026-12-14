@@ -46,6 +46,17 @@ function S.builtInLayout(preset, width, height, uiScale)
 	return snapshot
 end
 
+function S.resolveLayout(preset, width, height, uiScale, snapshot)
+	local defaults = S.builtInLayout(preset, width, height, uiScale)
+	if not snapshot then return defaults end
+	if not defaults then return snapshot end
+	local resolved = S.layoutCopy(snapshot)
+	for key in pairs(S.layoutFields) do
+		if type(resolved[key]) ~= "table" then resolved[key] = defaults[key] end
+	end
+	return resolved
+end
+
 function S.layoutContainer(key, config)
 	if key == "chat" or key == "info" or key == "music" then return config.scouterWindow end
 	return config
@@ -209,10 +220,9 @@ end
 function S.applyResolutionLayout(width, height, snapshot, restoreFonts, restoreVisibility)
 	local preset = S.defaultLayout(width, height)
 	local uiScale = math.max(0.4, Spring.GetConfigFloat("ui_scale", 1))
-	if not snapshot then
-		snapshot = S.builtInLayout(preset, width, height, uiScale)
-		if snapshot then restoreFonts, restoreVisibility = true, true end
-	end
+	local saved = snapshot
+	snapshot = S.resolveLayout(preset, width, height, uiScale, snapshot)
+	if not saved and snapshot then restoreFonts, restoreVisibility = true, true end
 	if restoreFonts then S.restoreLayoutFonts(snapshot) end
 	if restoreVisibility then
 		local hidden = type(snapshot) == "table" and snapshot.hiddenWindows

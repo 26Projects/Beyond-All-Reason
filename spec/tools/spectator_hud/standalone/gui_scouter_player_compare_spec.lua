@@ -83,3 +83,48 @@ describe("Scouter Player Details unit grid", function()
 		assert.equals("legcomlvl2", player.units[1].name)
 	end)
 end)
+
+describe("Scouter Player Details summary colors", function()
+	it("draws white values with the player and Focus markers immediately before them", function()
+		local file = assert(io.open(path, "rb"))
+		local source = file:read("*a")
+		file:close()
+		local code = assert(source:match("(local function drawValueMarker.-)function widget:DrawScreen"))
+		local texts, markers, color = {}, {}, nil
+		local function noop() end
+		local entry = { name = "Arming", duration = "0:15", color = { 0.9, 0.3, 0.1 } }
+		local env = setmetatable({
+			panel = { scale = 1, left = 0, right = 440, summaryWidth = 440, offset = 0, fontSize = 11, bodyBottom = 0 },
+			rows = {},
+			gl = {
+				Texture = noop,
+				Color = function(red, green, blue) color = { red, green, blue } end,
+				Rect = function(left, _, right) markers[#markers + 1] = { right = right, color = color } end,
+			},
+			text = function(value, x, _, size, align, white)
+				texts[value] = { left = align == "or" and x - #value * size / 2 or x, white = white }
+			end,
+			measuredWidth = function(value) return #value / 2 end,
+			drawFocusFill = noop,
+			finishPlayerHits = noop,
+		}, { __index = _G })
+		code = code .. "return drawSummary"
+		local chunk = loadstring and setfenv(assert(loadstring(code)), env) or assert(load(code, path, "t", env))
+		local drawSummary = chunk()
+		for _, kind in ipairs({ "focusState", "focusList" }) do
+			env.rows = {
+				{ kind = "summaryStats", y = 0, height = 24, values = { { "M/s ", "120" } } },
+				{ kind = kind, y = 24, height = 18, name = entry.name, duration = entry.duration,
+					color = entry.color, columns = 1, entries = { entry } },
+			}
+			markers = {}
+			drawSummary(100, 0.1, 0.2, 0.8)
+			assert.is_true(texts["M/s "].white and texts["120"].white and texts["0:15"].white)
+			assert.equals(2, #markers)
+			assert.equals(0.8, markers[1].color[3])
+			assert.equals(0.9, markers[2].color[1])
+			assert.is_true(markers[1].right < texts["120"].left)
+			assert.is_true(markers[2].right < texts["0:15"].left)
+		end
+	end)
+end)
