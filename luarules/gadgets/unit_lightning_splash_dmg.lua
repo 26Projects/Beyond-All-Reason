@@ -31,6 +31,8 @@ local spGetUnitIsDead = Spring.GetUnitIsDead
 local spGetGroundHeight = Spring.GetGroundHeight
 local spGetProjectilePosition = Spring.GetProjectilePosition
 local spGetProjectileVelocity = Spring.GetProjectileVelocity
+local spTraceRayBetweenPositions = Spring.TraceRayBetweenPositions
+local spGetUnitBlocking = Spring.GetUnitBlocking
 
 local math_random = math.random
 local math_pi = math.pi
@@ -65,6 +67,7 @@ local function GetProjTable()
 end
 
 local function FreeProjTable(projTable)
+	projTable.piercedUnits = nil
 	projTablePoolSize = projTablePoolSize + 1
 	projTablePool[projTablePoolSize] = projTable
 end
@@ -81,6 +84,8 @@ for wdid, wd in pairs(WeaponDefNames) do
 				forkdamage = tonumber(wd.customParams.spark_forkdamage),
 				maxunits = tonumber(wd.customParams.spark_maxunits),
 				range = tonumber(wd.customParams.spark_range),
+				passthrough = wd.customParams.spark_passthrough,
+				damages = wd.damages,
 			}
 		end
 	end
@@ -91,8 +96,10 @@ local weaponDamageFactors
 -- look at this later, currently this makes these units completely immune to spark damage, friend or foe
 local immuneToSplash = {}
 local unitRadius = {}
+local unitArmorType = {}
 for udid, ud in pairs(UnitDefs) do
 	unitRadius[udid] = ud.radius
+	unitArmorType[udid] = ud.armorType
 	for i, v in pairs(ud.weapons) do
 		if WeaponDefs[ud.weapons[i].weaponDef] and WeaponDefs[ud.weapons[i].weaponDef].type == "LightningCannon" then
 			immuneToSplash[udid] = true
@@ -140,12 +147,20 @@ function gadget:ProjectileDestroyed(proID)
 			nearUnitDefID = spGetUnitDefID(nearUnit) -- get its unitdefID
 			if not immuneToSplash[nearUnitDefID] then -- check if unit is immune to sparking
 				if not spGetUnitIsDead(nearUnit) then -- check if unit is in "death animation", so sparks do not chain to dying units.
-					if lightning_shooter[lightning.proOwnerID] ~= nearUnit then --check if main bolt has hit this target or not
+					local directlyHit = lightning.piercedUnits and lightning.piercedUnits[nearUnit]
+						or (not lightning.piercedUnits and lightning_shooter[lightning.proOwnerID] == nearUnit)
+					if not directlyHit then
 						local bx, by, bz, mx, my, mz, ex, ey, ez = spGetUnitPosition(nearUnit, true, true) -- gets aimpoint of unit
 						if my + unitRadius[nearUnitDefID] > -10 then -- check if unit is above water (not underwater)
 							spSpawnCEG(terminal_spark_effect, ex, ey, ez, 0, 0, 0) -- spawns "electric aura" at spark target
-							-- NB: weaponDefID -1 is debris damage which gets removed by engine_hotfixes.lua, use -7 (crush damage) arbitrarily instead
-							spAddUnitDamage(nearUnit, lightning.damage, 0, lightning.proOwnerID, -7) -- apply damage to spark target
+							-- Piercing forks retain their weapon ID so shield coverage follows the shield modoption.
+							spAddUnitDamage(
+								nearUnit,
+								lightning.damage,
+								0,
+								lightning.proOwnerID,
+								lightning.piercedUnits and lightning.weaponDefID or -7
+							)
 							-- create visual lighting arc from main bolt termination point to spark target
 							-- set owner = -1 as a "spark bolt" identifier
 							-- lightning.weaponDefID
@@ -156,7 +171,7 @@ function gadget:ProjectileDestroyed(proID)
 							projectileCacheTable["end"][2] = ey
 							projectileCacheTable["end"][3] = ez
 
-							-- NB: Lightning sparks have no team/owner. So are not subject to LOS (natural force). But they give no credit for damage (stats, xp, etc).
+							-- Visual spark projectiles have no team/owner and are not subject to LOS.
 							spSpawnProjectile(lightning.weaponDefID, projectileCacheTable)
 							count = count - 1 -- spark target count accounting
 						end
@@ -227,6 +242,39 @@ function gadget:ProjectileCreated(proID, proOwnerID, weaponDefID)
 	local factors = weaponDamageFactors[proOwnerID]
 	local damageFactor = factors and factors[weaponDefID] or 1.0
 	projTable.damage = spark.basedamage * spark.forkdamage * damageFactor
+	projTable.piercedUnits = nil
+
+	if spark.passthrough then
+		local piercedUnits = {}
+		projTable.piercedUnits = piercedUnits
+		-- The engine draws lightning ten elmos beyond its collision point.
+		local length = math.sqrt(xv * xv + yv * yv + zv * zv)
+		local traceLength = math_max(0, length - 10)
+		if traceLength > 0 then
+			local dx, dy, dz = xv / length, yv / length, zv / length
+			local hits = spTraceRayBetweenPositions(
+				xp,
+				yp,
+				zp,
+				xp + dx * traceLength,
+				yp + dy * traceLength,
+				zp + dz * traceLength,
+				"unit"
+			)
+			for i = 1, #hits do
+				local hitDistance, unitID = hits[i][1], hits[i][2]
+				local _, _, collidable = spGetUnitBlocking(unitID)
+				if unitID ~= proOwnerID and collidable and not piercedUnits[unitID] and not spGetUnitIsDead(unitID) then
+					piercedUnits[unitID] = true
+					projTable.x = xp + dx * hitDistance
+					projTable.y = yp + dy * hitDistance
+					projTable.z = zp + dz * hitDistance
+					local armorType = unitArmorType[spGetUnitDefID(unitID)]
+					spAddUnitDamage(unitID, spark.damages[armorType] * damageFactor, 0, proOwnerID, weaponDefID)
+				end
+			end
+		end
+	end
 
 	lightningProjectiles[proID] = projTable
 end

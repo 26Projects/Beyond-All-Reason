@@ -1,4 +1,10 @@
 # December
+- [Thor]
+  - Main lightning pierces units and forks only from the last unit hit; pierced units cannot also take fork damage from the same bolt.
+  - 56000 -> 220000 health
+  - 54 -> 21 speed
+  - 9000m / 240000e / 320000 bt -> 18000m / 480000e / 640000 bt cost
+  - 9000 -> 18000 mass; wreck and heap metal reclaim doubled
 - [Extra Units]
   - Quad Guard lasers reload 0.2-0.5s -> 0.47s, health 1670 -> 2390, cost 300 metal / 7000 energy -> 360 metal / 5100 energy
   - Dragon's Rage reload 15s -> 9s, rockets land slightly more spread out
