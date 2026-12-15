@@ -46,7 +46,7 @@ end
 local function layoutHeaderSlots()
 	local toolbarScale = rowLayout.toolbarScale
 	headerSlots = {}
-	local cameraRight = right - 166 * toolbarScale
+	local cameraRight = right - 220 * toolbarScale
 	local cameraScale = math.min(toolbarScale, (cameraRight - left - 74 * toolbarScale) / 246)
 	local cameraLeft = cameraRight - 246 * cameraScale
 	if cameraScale > 0 then
@@ -74,7 +74,7 @@ local function layoutHeaderSlots()
 	headerSlots.unittotals = { readoutTop, unitsLeft, readoutBottom, unitsLeft + unitsWidth, readoutScale }
 	headerSlots.gameinfo = { readoutTop, clockLeft, readoutBottom, readoutRight, readoutScale }
 	local clearTop = top - 2 * scale
-	headerSlots.clearmapmarks = { clearTop, right - 162 * toolbarScale, clearTop - 22 * toolbarScale, right - 140 * toolbarScale, toolbarScale }
+	headerSlots.clearmapmarks = { clearTop, right - 216 * toolbarScale, clearTop - 22 * toolbarScale, right - 194 * toolbarScale, toolbarScale }
 end
 
 local function measureRosterColumns(display, width, layoutKey, uiScale)
@@ -183,7 +183,7 @@ local function layoutGeometry(width, height, uiScale, viewLeft, viewBottom, scre
 	local toolbarFactor = S.toolbarScale(1, fontSize, 11, panelWidth, vertical and VERTICAL_TOOLBAR_WIDTH or 300)
 	local extraWidth = not vertical and not windowWidths[layoutKey] and not scrollColumns
 		and math.min(width, 1366) * math.min(1, scaleMultiplier) / math.min(math.max(0.4, uiScale * scaleMultiplier), width / panelWidth) or 0
-	local readoutBreakpoint = 950 + (S.tidalOutput and S.tidalReadoutWidth or 0)
+	local readoutBreakpoint = 1004 + (S.tidalOutput and S.tidalReadoutWidth or 0)
 	local readoutsNeedRow = vertical or math.max(panelWidth, extraWidth) < readoutBreakpoint * toolbarFactor
 	headerExtra = 2 * toolbarFactor + (readoutsNeedRow and (vertical and 28 or 22) * toolbarFactor or 0)
 	controlsHeight = headerExtra + 22 * (toolbarFactor - 1)
@@ -260,6 +260,17 @@ local function layoutGeometry(width, height, uiScale, viewLeft, viewBottom, scre
 	S.setContentScrollbar(rowLayout.pager, not vertical, left, bottom, right, listTop, scale, vertical and pageSize or 1, pageMaximum)
 	if vertical then rowLayout.pager.contentScrollbar.bottom = bottom + 8 * scale end
 
+	if rowLayout.showSpectators then
+		local specs = rowLayout.spectators
+		specs.visibleRows = math.max(1, math.floor((listTop - bottom - 8 * scale) / (rowLayout.height * scale)))
+		specs.columns = vertical and 1 or math.max(1, math.min(#groups, math.floor((right - left) / (math.max(180, fontSize * 16) * scale))))
+		specs.columnWidth = (right - left - 16 * scale) / specs.columns
+		specs.columnRows = math.ceil(#specs.list / specs.columns)
+		specs.maximum = math.max(0, specs.columnRows - specs.visibleRows)
+		specs.offset = math.max(0, math.min(specs.offset, specs.maximum))
+		S.setContentScrollbar(specs, false, left, bottom, right, listTop, scale, specs.visibleRows, rowLayout.hidden and 0 or specs.maximum)
+	end
+
 	rowLayout.toolbarScale = toolbarFactor * scale
 	rowLayout.toolbarBottom = top - (22 + controlsHeight) * scale
 	rosterWindow.left, rosterWindow.bottom, rosterWindow.right, rosterWindow.top = left, bottom, right, top
@@ -287,6 +298,7 @@ layout = function()
 	local cache = layoutCache
 	if cache.width ~= width or cache.height ~= height or cache.uiScale ~= uiScale
 		or cache.font ~= font or cache.order ~= order or cache.vertical ~= vertical
+		or cache.showSpectators ~= rowLayout.showSpectators or cache.spectators ~= rowLayout.spectators.list
 		or cache.hidden ~= rowLayout.hidden or cache.page ~= page or cache.scroll ~= rowLayout.scroll.offset
 		or rowLayout.nameMode ~= rowLayout.nameModes[layoutKey]
 		or cache.anchorX ~= anchorX or cache.anchorY ~= anchorY or cache.scaleMultiplier ~= scaleMultiplier
@@ -307,6 +319,7 @@ layout = function()
 		cache.manualFontSize = S.manualFontSizes.core
 		cache.width, cache.height, cache.uiScale = width, height, uiScale
 		cache.font, cache.order, cache.vertical = font, order, vertical
+		cache.showSpectators, cache.spectators = rowLayout.showSpectators, rowLayout.spectators.list
 		cache.hidden, cache.page, cache.scroll = rowLayout.hidden, page, rowLayout.scroll.offset
 		cache.anchorX, cache.anchorY, cache.scaleMultiplier = anchorX, anchorY, scaleMultiplier
 		cache.panelWidth, cache.panelHeight = windowWidths[layoutKey], windowHeights[layoutKey]

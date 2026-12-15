@@ -352,10 +352,11 @@ local function comparisonControl(x, y)
 	local left, top, rowScale, scale = comparisonBounds()
 	local column, row = (x - left) / rowScale, (top - y) / scale - window.barControlsHeight
 	if row >= 109 and row <= 131 then
-		if column >= 116 and column <= 198 then return "teams" end
-		if column >= 204 and column <= 286 then return "players" end
-		if not window.comparePlayers and column >= 292 and column <= 446 then return "view" end
+		if not window.comparePlayers and column >= 230 and column <= 446 then return "view" end
 	elseif row >= 135 and row <= 157 then
+		if column >= 8 and column <= 224 then return "teams" end
+		if column >= 230 and column <= 446 then return "players" end
+	elseif row >= 161 and row <= 183 then
 		if column >= 8 and column <= 224 then return "left" end
 		if column >= 230 and column <= 446 then return "right" end
 	end
@@ -385,12 +386,18 @@ local function layout()
 	selectedPair()
 	local leftKey, rightKey = selectionKeys()
 	local other = window.teamMenu == "left" and window[rightKey] or window[leftKey]
-	if window.choiceSides ~= sides or window.choiceOther ~= other then
+	if window.choiceSides ~= sides or window.choiceOther ~= other or window.choiceMenu ~= window.teamMenu then
 		window.teamChoices = {}
 		for _, side in ipairs(sides) do if side.ally ~= other then window.teamChoices[#window.teamChoices + 1] = side end end
-		window.choiceSides, window.choiceOther = sides, other
+		if window.comparePlayers then
+			table.sort(window.teamChoices, function(a, b)
+				if window.teamMenu == "right" then return a.teamID > b.teamID end
+				return a.teamID < b.teamID
+			end)
+		end
+		window.choiceSides, window.choiceOther, window.choiceMenu = sides, other, window.teamMenu
 	end
-	local adjustHeight = (194 + window.barControlsHeight) * toolbarScale
+	local adjustHeight = (220 + window.barControlsHeight) * toolbarScale
 	window.teamMenuRows = math.min(8, #window.teamChoices,
 		math.max(1, math.floor((height - adjustHeight) / (18 * toolbarScale))))
 	window.menuOffset = math.max(0, math.min(window.menuOffset or 0, #window.teamChoices - window.teamMenuRows))
@@ -414,7 +421,7 @@ local function layout()
 	window.multiTeamScale = math.min(toolbarScale, window.w / 454)
 	window.teamMenuLeft = window.left + (window.teamMenu == "left" and 8 or 230) * window.multiTeamScale
 	window.teamMenuRight = window.left + (window.teamMenu == "left" and 224 or 446) * window.multiTeamScale
-	window.teamMenuTop = window.controlsTop - (157 + window.barControlsHeight) * toolbarScale
+	window.teamMenuTop = window.controlsTop - (183 + window.barControlsHeight) * toolbarScale
 	local scroller = WG.FlowUI.Scroller
 	if scroller and not window.teamScroller then window.teamScroller = scroller.new(function()
 		return #window.teamChoices * 18 * window.toolbarScale, window.menuOffset * 18 * window.toolbarScale, #window.teamChoices - window.teamMenuRows
@@ -498,23 +505,28 @@ local function drawAdjust(label, font)
 		local function button(first, last, drop, text, selected)
 			local buttonTop = top - (drop + extra) * scale
 			if draw.Button then draw.Button(left + first * rowScale, buttonTop - 22 * scale, left + last * rowScale, buttonTop) end
-			local size = math.min(10, (last - first - (drop == 135 and 40 or 12)) * rowScale / (scale * math.max(1, font:GetTextWidth(text))))
+			local size = math.min(10, (last - first - (drop == 161 and 40 or 12)) * rowScale / (scale * math.max(1, font:GetTextWidth(text))))
 			label(selected and "\255\165\245\170" .. text or text,
 				left + (first + last) * rowScale / 2, buttonTop - 15 * scale, size, "oc")
 		end
+		gl.Texture(false)
+		gl.Color(0.7, 0.7, 0.7, 0.4)
+		gl.Rect(left + 8 * rowScale, top - (103 + extra) * scale,
+			left + 446 * rowScale, top - (102 + extra) * scale)
+		gl.Color(1, 1, 1, 1)
 		local multiTeamLabel = BAR.I18N("ui.scouter.multi_team_tool", { default = "Multi Team Tool" })
 		label(multiTeamLabel, left + 8 * rowScale, top - (124 + extra) * scale,
 			math.min(10, 100 * rowScale / (scale * math.max(1, font:GetTextWidth(multiTeamLabel)))))
-		button(116, 198, 109, BAR.I18N("ui.scouter.comparison_teams", { default = "Teams" }), not window.comparePlayers)
-		button(204, 286, 109, BAR.I18N("ui.scouter.comparison_players", { default = "Players" }), window.comparePlayers)
+		button(8, 224, 135, BAR.I18N("ui.scouter.comparison_teams", { default = "Teams" }), not window.comparePlayers)
+		button(230, 446, 135, BAR.I18N("ui.scouter.comparison_players", { default = "Players" }), window.comparePlayers)
 		if not window.comparePlayers then
-			button(292, 446, 109, allTeams() and "All teams" or "Compare")
+			button(230, 446, 109, allTeams() and "All teams" or "Compare")
 		end
-		button(8, 224, 135, BAR.I18N("ui.scouter.comparison_left", { name = leftName, default = "Left: " .. leftName }), window.teamMenu == "left")
-		button(230, 446, 135, BAR.I18N("ui.scouter.comparison_right", { name = rightName, default = "Right: " .. rightName }), window.teamMenu == "right")
+		button(8, 224, 161, BAR.I18N("ui.scouter.comparison_left", { name = leftName, default = "Left: " .. leftName }), window.teamMenu == "left")
+		button(230, 446, 161, BAR.I18N("ui.scouter.comparison_right", { name = rightName, default = "Right: " .. rightName }), window.teamMenu == "right")
 
-		drawSideColor(a, left + 14 * rowScale, top - (146 + extra) * scale, 9 * rowScale)
-		drawSideColor(b, left + 236 * rowScale, top - (146 + extra) * scale, 9 * rowScale)
+		drawSideColor(a, left + 14 * rowScale, top - (172 + extra) * scale, 9 * rowScale)
+		drawSideColor(b, left + 236 * rowScale, top - (172 + extra) * scale, 9 * rowScale)
 
 		drawText.flush()
 		shell.drawSliders(window, "teamArmy", window.controlsTop - 37 * scale, 4)

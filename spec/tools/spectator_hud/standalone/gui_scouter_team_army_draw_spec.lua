@@ -167,12 +167,12 @@ describe("Scouter Team Armies drawing", function()
 
 		local top, left, _, right = (unpack or table.unpack)(env.WG.scouterTeamArmy.GetPosition())
 		widget:MousePress(right - 39, top - 10, 1)
-		widget:MousePress(left + 100, top - 300, 1)
+		widget:MousePress(left + 100, top - 326, 1)
 		popupTop = nil
 		widget:DrawScreen()
 		assert.equals(selectionBottom, popupTop)
 		assert.is_true(sideColors["1:0:0"] and sideColors["0:0:1"])
-		widget:MousePress(left + 100, top - 337, 1)
+		widget:MousePress(left + 100, top - 363, 1)
 		local config = widget:GetConfigData()
 		assert.equals("comparison", config.viewMode)
 		assert.equals(2, config.leftAlly)
@@ -180,29 +180,29 @@ describe("Scouter Team Armies drawing", function()
 		widget:MousePress(left + 110, top - 85, 1)
 		assert.is_false(widget:GetConfigData().vertical)
 		top, left = (unpack or table.unpack)(env.WG.scouterTeamArmy.GetPosition())
-		widget:MousePress(left + 245, top - 276, 1)
+		widget:MousePress(left + 245, top - 302, 1)
 		assert.is_true(widget:GetConfigData().comparePlayers)
 		assert.equals(1, individualSamples)
 		printed = {}
 		widget:DrawScreen()
 		assert.is_true(printed["\255\165\245\170Players"] and printed["Left: Player 1"] and printed["Right: Player 2"])
-		widget:MousePress(left + 100, top - 300, 1)
+		widget:MousePress(left + 100, top - 326, 1)
 		popupTop = nil
 		widget:DrawScreen()
 		assert.equals(selectionBottom, popupTop)
-		widget:MousePress(left + 100, top - 337, 1)
+		widget:MousePress(left + 100, top - 363, 1)
 		local playerConfig = widget:GetConfigData()
 		assert.equals(2, playerConfig.leftPlayerTeam)
 		assert.equals(config.leftAlly, playerConfig.leftAlly)
-		widget:MousePress(left + 157, top - 276, 1)
+		widget:MousePress(left + 100, top - 302, 1)
 		assert.is_false(widget:GetConfigData().comparePlayers)
 		assert.equals(config.leftAlly, widget:GetConfigData().leftAlly)
 
-		widget:MousePress(left + 330, top - 300, 1)
+		widget:MousePress(left + 330, top - 326, 1)
 		popupTop = nil
 		widget:DrawScreen()
 		assert.equals(selectionBottom, popupTop)
-		widget:MousePress(left + 330, top - 320, 1)
+		widget:MousePress(left + 330, top - 346, 1)
 		assert.equals(0, widget:GetConfigData().rightAlly)
 		local opened
 		env.S.children = { help = { Open = function(_, topic) opened = topic end } }
@@ -265,5 +265,38 @@ describe("Scouter Team Armies drawing", function()
 		restored:SetConfigData(saved)
 		printed = {}; restored:DrawScreen()
 		assert.is_true(printed["No bars selected"])
+	end)
+	it("orders player pickers by team slot in opposite directions with uniform wheel scrolling", function()
+		local file = assert(io.open(path, "rb"))
+		local source = file:read("*a"); file:close()
+		local sides = {}
+		for id = 0, 15 do sides[#sides + 1] = { ally = id, teamID = id } end
+		local env = setmetatable({ sides = sides, other = 7,
+			window = { comparePlayers = true, teamMenu = "left", menuOffset = 0, teamMenuRows = 8 },
+			Spring = { GetMouseState = function() return 1, 1 end },
+			widget = { IsAbove = function() return true end },
+			overTeamMenu = function() return true end,
+		}, { __index = _G })
+		local choices = assert(source:match("(	if window.choiceSides ~= sides.-)%s+local adjustHeight"))
+		local function run(code) setfenv(assert(loadstring(code)), env)() end
+		run(choices)
+		assert.equals(0, env.window.teamChoices[1].teamID)
+		assert.equals(15, env.window.teamChoices[15].teamID)
+		for _, side in ipairs(env.window.teamChoices) do assert.is_true(side.teamID ~= 7) end
+		env.window.teamMenu = "right"
+		run(choices)
+		assert.equals(15, env.window.teamChoices[1].teamID)
+		assert.equals(0, env.window.teamChoices[15].teamID)
+		run(assert(source:sub((assert(source:find("S.factories.teamArmy =", 1, true)))):match("(function widget:MouseWheel%(up%).-)function widget:GetConfigData")))
+		for _, menu in ipairs({ "left", "right" }) do
+			env.window.teamMenu = menu; run(choices)
+			env.window.menuOffset = 0
+			assert.is_true(env.widget:MouseWheel(false))
+			assert.equals(1, env.window.menuOffset)
+			assert.is_true(env.widget:MouseWheel(true))
+			assert.equals(0, env.window.menuOffset)
+		end
+		assert.equals(0, sides[1].teamID)
+		assert.equals(15, sides[16].teamID)
 	end)
 end)

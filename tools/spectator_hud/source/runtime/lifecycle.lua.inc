@@ -29,7 +29,7 @@ end
 function S.selectPlayer(playerID)
 	if not Spring.GetSpectatingState() then return false end
 	local name, _, spectator, teamID, _, _, _, _, _, _, options = Spring.GetPlayerInfo(playerID)
-	if not name or spectator then return false end
+	if not name then return false end
 	local alt, ctrl = Spring.GetModKeyState()
 	if ctrl then
 		Spring.SendCommands("toggleignore " .. ((options and options.accountid) or name))
@@ -40,6 +40,11 @@ function S.selectPlayer(playerID)
 			local pip = WG["pip" .. index]
 			if pip and pip.TrackPlayer and pip.TrackPlayer(playerID) then S.lastPip = index; break end
 		end
+		return true
+	end
+	if spectator then
+		S.selection, S.lastPlayer = nil, nil
+		if WG.lockcamera and WG.lockcamera.SetPlayerID then WG.lockcamera.SetPlayerID(playerID) end
 		return true
 	end
 	local now = os.clock()

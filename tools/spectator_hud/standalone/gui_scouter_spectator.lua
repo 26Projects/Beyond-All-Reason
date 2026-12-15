@@ -1214,6 +1214,7 @@ rowLayout.showResources, rowLayout.showValues, rowLayout.showFocus = true, true,
 rowLayout.adjustHeight = 260
 rowLayout.actionHits = {}
 rowLayout.paintDirty = true
+rowLayout.spectators = { list = {}, offset = 0, paint = {} }
 rowLayout.display, rowLayout.missingCenters = {}, {}
 rowLayout.removalOrder = { "nameMode", "resources", "flag", "skill", "rank", "ping", "focus" }
 rowLayout.nameModes = { vertical = "Full", horizontal = "Full" }
@@ -1288,7 +1289,7 @@ local function playerName(team)
 	return team.name
 end
 
-local function playerIdentity(name, country, rank, options, active, ping)
+local function playerSkill(options)
 	options = options or {}
 	local skill = tostring(options.skill or "")
 	local rating = tonumber(skill:match("-?%d+%.?%d*"))
@@ -1299,6 +1300,11 @@ local function playerIdentity(name, country, rank, options, active, ping)
 	if rating then
 		formatted = privacy .. ((inferred or (uncertainty and uncertainty <= 6.65)) and tostring(math.floor(rating + 0.5)) or "??")
 	end
+	return formatted, inferred ~= nil
+end
+
+local function playerIdentity(name, country, rank, options, active, ping)
+	local formatted, inferred = playerSkill(options)
 	local flag
 	if country and country:match("^%a%a$") then
 		country = country:upper()
@@ -1485,6 +1491,44 @@ local function reset()
 	roster()
 end
 
+function rowLayout.refreshSpectators()
+	if not rowLayout.showSpectators then return end
+	local list = {}
+	for _, playerID in ipairs(Spring.GetPlayerList()) do
+		local name, active, spectator, _, _, _, _, _, _, _, options = Spring.GetPlayerInfo(playerID, true)
+		if name and active and spectator then
+			name = WG.playernames and WG.playernames.getPlayername and WG.playernames.getPlayername(playerID) or name
+			local skill, inferred = playerSkill(options)
+			list[#list + 1] = { id = playerID, name = name:gsub("\255...", ""), skill = skill, inferred = inferred }
+		end
+	end
+	table.sort(list, function(a, b)
+		local first, second = a.name:lower(), b.name:lower()
+		if first == second then return a.id < b.id end
+		return first < second
+	end)
+	local previous = rowLayout.spectators.list
+	local changed = #previous ~= #list
+	for index, player in ipairs(list) do
+		if not previous[index] or previous[index].id ~= player.id or previous[index].name ~= player.name
+			or previous[index].skill ~= player.skill or previous[index].inferred ~= player.inferred then changed = true; break end
+	end
+	if changed then rowLayout.spectators.list = list end
+end
+
+function rowLayout.overSpecs(x, y)
+	local toolbarScale = rowLayout.toolbarScale
+	return y > top - 22 * toolbarScale and y <= top
+		and x >= right - 188 * toolbarScale and x <= right - 140 * toolbarScale
+end
+
+function rowLayout.toggleSpectators()
+	rowLayout.showSpectators = not rowLayout.showSpectators
+	rowLayout.refreshSpectators()
+	rowLayout.spectators.contentScrollbar = nil
+	layout()
+end
+
 function widget:Initialize()
 	reset()
 	if restored and restored.gameID == Game.gameID and type(restored.powerMilestones) == "table" then
@@ -1562,11 +1606,17 @@ function widget:GetFocusTime(teamID)
 end
 
 function widget:Shutdown()
+	S.deletePaintCache(rowLayout.spectators.paint)
 	if rowLayout.paintList then gl.DeleteList(rowLayout.paintList) end
 	if WG.spectatorHUD == headerAPI then WG.spectatorHUD = nil end
 end
 
+function widget:PlayerAdded()
+	rowLayout.refreshSpectators()
+end
+
 function widget:PlayerChanged()
+	rowLayout.refreshSpectators()
 	if ended then return end
 	if perspective ~= getPerspective() then reset(); sample(true) else roster() end
 end
@@ -1577,6 +1627,7 @@ end
 
 function widget:GameFrame(frame)
 	if not ended and frame >= nextFrame then
+		rowLayout.refreshSpectators()
 		if perspective ~= getPerspective() then reset(); sample(true) else sample(false) end
 	end
 end
@@ -1702,7 +1753,7 @@ end
 local function layoutHeaderSlots()
 	local toolbarScale = rowLayout.toolbarScale
 	headerSlots = {}
-	local cameraRight = right - 166 * toolbarScale
+	local cameraRight = right - 220 * toolbarScale
 	local cameraScale = math.min(toolbarScale, (cameraRight - left - 74 * toolbarScale) / 246)
 	local cameraLeft = cameraRight - 246 * cameraScale
 	if cameraScale > 0 then
@@ -1730,7 +1781,7 @@ local function layoutHeaderSlots()
 	headerSlots.unittotals = { readoutTop, unitsLeft, readoutBottom, unitsLeft + unitsWidth, readoutScale }
 	headerSlots.gameinfo = { readoutTop, clockLeft, readoutBottom, readoutRight, readoutScale }
 	local clearTop = top - 2 * scale
-	headerSlots.clearmapmarks = { clearTop, right - 162 * toolbarScale, clearTop - 22 * toolbarScale, right - 140 * toolbarScale, toolbarScale }
+	headerSlots.clearmapmarks = { clearTop, right - 216 * toolbarScale, clearTop - 22 * toolbarScale, right - 194 * toolbarScale, toolbarScale }
 end
 
 local function measureRosterColumns(display, width, layoutKey, uiScale)
@@ -1839,7 +1890,7 @@ local function layoutGeometry(width, height, uiScale, viewLeft, viewBottom, scre
 	local toolbarFactor = S.toolbarScale(1, fontSize, 11, panelWidth, vertical and VERTICAL_TOOLBAR_WIDTH or 300)
 	local extraWidth = not vertical and not windowWidths[layoutKey] and not scrollColumns
 		and math.min(width, 1366) * math.min(1, scaleMultiplier) / math.min(math.max(0.4, uiScale * scaleMultiplier), width / panelWidth) or 0
-	local readoutBreakpoint = 950 + (S.tidalOutput and S.tidalReadoutWidth or 0)
+	local readoutBreakpoint = 1004 + (S.tidalOutput and S.tidalReadoutWidth or 0)
 	local readoutsNeedRow = vertical or math.max(panelWidth, extraWidth) < readoutBreakpoint * toolbarFactor
 	headerExtra = 2 * toolbarFactor + (readoutsNeedRow and (vertical and 28 or 22) * toolbarFactor or 0)
 	controlsHeight = headerExtra + 22 * (toolbarFactor - 1)
@@ -1916,6 +1967,17 @@ local function layoutGeometry(width, height, uiScale, viewLeft, viewBottom, scre
 	S.setContentScrollbar(rowLayout.pager, not vertical, left, bottom, right, listTop, scale, vertical and pageSize or 1, pageMaximum)
 	if vertical then rowLayout.pager.contentScrollbar.bottom = bottom + 8 * scale end
 
+	if rowLayout.showSpectators then
+		local specs = rowLayout.spectators
+		specs.visibleRows = math.max(1, math.floor((listTop - bottom - 8 * scale) / (rowLayout.height * scale)))
+		specs.columns = vertical and 1 or math.max(1, math.min(#groups, math.floor((right - left) / (math.max(180, fontSize * 16) * scale))))
+		specs.columnWidth = (right - left - 16 * scale) / specs.columns
+		specs.columnRows = math.ceil(#specs.list / specs.columns)
+		specs.maximum = math.max(0, specs.columnRows - specs.visibleRows)
+		specs.offset = math.max(0, math.min(specs.offset, specs.maximum))
+		S.setContentScrollbar(specs, false, left, bottom, right, listTop, scale, specs.visibleRows, rowLayout.hidden and 0 or specs.maximum)
+	end
+
 	rowLayout.toolbarScale = toolbarFactor * scale
 	rowLayout.toolbarBottom = top - (22 + controlsHeight) * scale
 	rosterWindow.left, rosterWindow.bottom, rosterWindow.right, rosterWindow.top = left, bottom, right, top
@@ -1943,6 +2005,7 @@ layout = function()
 	local cache = layoutCache
 	if cache.width ~= width or cache.height ~= height or cache.uiScale ~= uiScale
 		or cache.font ~= font or cache.order ~= order or cache.vertical ~= vertical
+		or cache.showSpectators ~= rowLayout.showSpectators or cache.spectators ~= rowLayout.spectators.list
 		or cache.hidden ~= rowLayout.hidden or cache.page ~= page or cache.scroll ~= rowLayout.scroll.offset
 		or rowLayout.nameMode ~= rowLayout.nameModes[layoutKey]
 		or cache.anchorX ~= anchorX or cache.anchorY ~= anchorY or cache.scaleMultiplier ~= scaleMultiplier
@@ -1963,6 +2026,7 @@ layout = function()
 		cache.manualFontSize = S.manualFontSizes.core
 		cache.width, cache.height, cache.uiScale = width, height, uiScale
 		cache.font, cache.order, cache.vertical = font, order, vertical
+		cache.showSpectators, cache.spectators = rowLayout.showSpectators, rowLayout.spectators.list
 		cache.hidden, cache.page, cache.scroll = rowLayout.hidden, page, rowLayout.scroll.offset
 		cache.anchorX, cache.anchorY, cache.scaleMultiplier = anchorX, anchorY, scaleMultiplier
 		cache.panelWidth, cache.panelHeight = windowWidths[layoutKey], windowHeights[layoutKey]
@@ -2403,6 +2467,60 @@ function rowLayout.drawRosterOverlays()
 	end
 end
 
+function rowLayout.spectatorAt(x, y)
+	local specs = rowLayout.spectators
+	local row = math.floor((top - (rowLayout.baseline + controlsHeight) * scale + (fontSize + 2) * scale - y) / (rowLayout.height * scale))
+	local column = math.floor((x - left - 8 * scale) / specs.columnWidth)
+	if column >= 0 and column < specs.columns and row >= 0 and row < specs.visibleRows
+		and specs.offset + row < specs.columnRows then
+		return specs.list[column * specs.columnRows + specs.offset + row + 1]
+	end
+end
+
+function rowLayout.drawSpectators()
+	local specs = rowLayout.spectators
+	specs.nameBounds = {}
+	color(0.95, 0.95, 0.95, 1)
+	printText("Spectators (" .. #specs.list .. ")", left + 8 * scale,
+		top - (rowLayout.headerBaseline + controlsHeight) * scale, 10)
+	if #specs.list == 0 then
+		printText("No spectators connected", left + 8 * scale, top - (rowLayout.baseline + controlsHeight) * scale, 11)
+	end
+	for column = 0, specs.columns - 1 do
+		for row = 1, specs.visibleRows do
+			local player = specs.list[column * specs.columnRows + specs.offset + row]
+			if not player then break end
+			if specs.offset + row <= specs.columnRows then
+				local ratingWidth = math.max(26, measureText(player.skill) * (fontSize - 1) + 8) * scale
+				local measured = math.max(1, measureText(player.name))
+				local size = math.min(fontSize, (specs.columnWidth - ratingWidth - 32 * scale) / (scale * measured))
+				local nameX = left + 8 * scale + column * specs.columnWidth
+				local nameY = top - (rowLayout.baseline + controlsHeight + (row - 1) * rowLayout.height) * scale
+				specs.nameBounds[player.id] = { left = nameX, right = nameX + measured * size * scale, y = nameY }
+				color(0.95, 0.95, 0.95, 1)
+				printText(player.name, nameX, nameY, size - fontSize + 11)
+				color(player.inferred and 190 / 255 or 0.87, player.inferred and 140 / 255 or 0.87, player.inferred and 140 / 255 or 0.87, 1)
+				printText(player.skill, left + (column + 1) * specs.columnWidth - 4 * scale,
+					top - (rowLayout.baseline + controlsHeight + (row - 1) * rowLayout.height) * scale, 10, "or")
+			end
+		end
+	end
+end
+
+function rowLayout.drawSpectatorOverlay()
+	local camera = WG.lockcamera
+	local watched = camera and camera.GetPlayerID and camera.GetPlayerID()
+	local bounds = rowLayout.spectators.nameBounds
+	local name = watched and bounds and bounds[watched]
+	if not name then return end
+	color(1, 1, 1, 0.75)
+	gl.Rect(name.left - 3 * scale, name.y - 3 * scale, name.right + 3 * scale, name.y - 2 * scale)
+	color(1, 1, 1, 1)
+	gl.Texture(":lc:LuaUI/Images/advplayerslist/camera.dds")
+	gl.TexRect(name.right + 4 * scale, name.y - 2 * scale, name.right + 16 * scale, name.y + 10 * scale)
+	gl.Texture(false)
+end
+
 function widget:DrawScreen()
 	if not available() then return end
 	font = WG.fonts and WG.fonts.getFont(bold and "fonts/exo2/Exo2-Bold.ttf" or "fonts/Exo2-Regular.otf", 1, 0.2, 2)
@@ -2425,10 +2543,20 @@ function widget:DrawScreen()
 		shell.drawButton(rosterWindow, draw, false, headerButtonFallback, 20)
 		color(1, 1, 1, 1)
 		printControlText(rowLayout.hidden and "Show" or "Hide", right - 110 * toolbarScale, top - 15 * toolbarScale, S.headerTextSize(toolbarScale, 10), "oc")
+		shell.drawHeaderButton(rosterWindow, draw, 188, 140, headerButtonFallback, 20)
+		color(rowLayout.showSpectators and 1 or 0.95, rowLayout.showSpectators and 0.85 or 0.95, rowLayout.showSpectators and 0.4 or 0.95, 1)
+		printControlText("Specs", right - 164 * toolbarScale, top - 15 * toolbarScale, S.headerTextSize(toolbarScale, 10), "oc")
 		if S.drawToolbarReadouts then S.drawToolbarReadouts(rowLayout.hidden) end
 
 
 		if not rowLayout.hidden then
+		if rowLayout.showSpectators then
+			local specs = rowLayout.spectators
+			S.cachedPaint(specs.paint, "list", rowLayout.drawSpectators, specs.list, specs.offset, specs.visibleRows,
+				left, right, top, scale, controlsHeight, fontSize, font, specs.columns, specs.columnRows)
+			rowLayout.drawSpectatorOverlay()
+			S.drawContentScrollbar(specs)
+		else
 		if rowLayout.scroll.maximum > 0 then
 			gl.Scissor(math.floor(left), math.floor(bottom + 18 * scale), math.floor(right - left),
 				math.max(0, math.floor(top - (22 + controlsHeight) * scale - bottom - 18 * scale)))
@@ -2443,6 +2571,7 @@ function widget:DrawScreen()
 			color(0.12, 0.13, 0.14, 1); gl.Rect(bar.left, bar.bottom, bar.right, bar.top)
 			color(0.65, 0.68, 0.72, 1); gl.Rect(bar.thumbLeft, bar.bottom, bar.thumbLeft + bar.thumbWidth, bar.top)
 			color(0.85, 0.87, 0.9, 1); gl.Rect(bar.thumbLeft, bar.top - scale, bar.thumbLeft + bar.thumbWidth, bar.top)
+		end
 		end
 		color(0.75, 0.77, 0.8, 1)
 		S.drawCornerGrips(left, bottom, right, scale)
@@ -2497,9 +2626,10 @@ end
 function widget:GetTooltip(x, y)
 	if not widget:IsAbove(x, y) then return "" end
 	local toolbarScale = rowLayout.toolbarScale
-	if not rowLayout.hidden and overHorizontalBar(x, y) then return "Drag or scroll sideways to view more teams" end
+	if not rowLayout.showSpectators and not rowLayout.hidden and overHorizontalBar(x, y) then return "Drag or scroll sideways to view more teams" end
 
 	if not rowLayout.hidden and not overAdjust(x, y) and S.cornerDirection(x, y, left, bottom, right, scale) then return "Drag to resize Scouter" end
+	if rowLayout.overSpecs(x, y) then return rowLayout.showSpectators and "Show player lists" or "Show connected spectators" end
 	if y > top - 22 * toolbarScale and x >= right - 134 * toolbarScale and x <= right - 86 * toolbarScale then return rowLayout.hidden and "Show Scouter player lists" or "Hide Scouter player lists" end
 	if y > top - 22 * toolbarScale and x >= right - 76 * toolbarScale and x <= right - 2 * toolbarScale then
 		return adjusting and "Close UI adjustments" or "Open opacity and layout controls"
@@ -2525,6 +2655,12 @@ function widget:GetTooltip(x, y)
 
 	if toggleHit(x, y, boldY, 1) then return "Switch between regular and bold Scouter fonts" end
 	if overAdjust(x, y) then return "Spectator UI adjustments" end
+	if rowLayout.showSpectators then
+		if rowLayout.hidden then return "Scouter spectator list" end
+		local player = rowLayout.spectatorAt(x, y)
+		return player and (player.name .. " — OS " .. player.skill .. "\nClick to follow their camera. Alt-click: picture-in-picture; Ctrl-click: ignore.")
+			or "Connected spectators. Scroll to browse; click Specs to return to player lists."
+	end
 	for _, position in ipairs(rowPositions) do
 		local team = state.teams[position.teamID]
 		local rowX = groupLeft(position.column)
@@ -2634,13 +2770,16 @@ end
 
 function widget:MousePress(x, y, button)
 	if button ~= 1 or not widget:IsAbove(x, y) then return false end
-	if not rowLayout.hidden and not overAdjust(x, y) and overHorizontalBar(x, y) then
+	if rowLayout.overSpecs(x, y) then rowLayout.toggleSpectators(); return true end
+	if rowLayout.showSpectators and not rowLayout.hidden and not overAdjust(x, y)
+		and S.pressContentScrollbar(rowLayout.spectators, x, y) then return true end
+	if not rowLayout.showSpectators and not rowLayout.hidden and not overAdjust(x, y) and overHorizontalBar(x, y) then
 		local bar = rowLayout.scroll
 		bar.grab = x >= bar.thumbLeft and x <= bar.thumbLeft + bar.thumbWidth and x - bar.thumbLeft or bar.thumbWidth / 2
 		dragHorizontalBar(x); layout(); return true
 	end
 
-	if not rowLayout.hidden and not overAdjust(x, y) and rowLayout.pager and S.pressContentScrollbar(rowLayout.pager, x, y) then
+	if not rowLayout.showSpectators and not rowLayout.hidden and not overAdjust(x, y) and rowLayout.pager and S.pressContentScrollbar(rowLayout.pager, x, y) then
 		page = rowLayout.pager.offset + 1; layout(); return true
 	end
 	if not rowLayout.hidden and not overAdjust(x, y) and S.cornerDirection(x, y, left, bottom, right, scale) then
@@ -2650,10 +2789,15 @@ function widget:MousePress(x, y, button)
 		return true
 	end
 
+	if rowLayout.showSpectators and not rowLayout.hidden and not overAdjust(x, y) then
+		local player = rowLayout.spectatorAt(x, y)
+		if player then S.selectPlayer(player.id); return true end
+	end
+
 	local music = not vertical and headerSlots.music
 	if music and WG.music and (not WG.music.GetShowGui or WG.music.GetShowGui())
 		and x >= music[2] and x <= music[4] and y >= music[3] and y <= music[1] then return false end
-	if not rowLayout.hidden and not overAdjust(x, y) and inPlayerArea(x) and Spring.GetSpectatingState() and WG.advplayerlist_api and WG.advplayerlist_api.SelectPlayer then
+	if not rowLayout.showSpectators and not rowLayout.hidden and not overAdjust(x, y) and inPlayerArea(x) and Spring.GetSpectatingState() and WG.advplayerlist_api and WG.advplayerlist_api.SelectPlayer then
 		for _, position in ipairs(rowPositions) do
 			local team = state.teams[position.teamID]
 			local rowX = groupLeft(position.column)
@@ -2671,7 +2815,8 @@ end
 
 function widget:MouseMove(x, y)
 	local resize = rosterWindow.resize
-	if rowLayout.scroll.grab then dragHorizontalBar(x); layout()
+	if rowLayout.showSpectators and S.dragContentScrollbar(rowLayout.spectators, x, y, true) then return
+	elseif rowLayout.scroll.grab then dragHorizontalBar(x); layout()
 	elseif resize then
 		local width = Spring.GetViewGeometry()
 		local key = vertical and "vertical" or "horizontal"
@@ -2701,6 +2846,7 @@ function widget:MouseMove(x, y)
 end
 
 function widget:MouseRelease()
+	S.dragContentScrollbar(rowLayout.spectators, 0, 0, false)
 	rowLayout.scroll.grab = nil
 	if rowLayout.pager then S.dragContentScrollbar(rowLayout.pager, 0, 0, false) end
 	shell.release(rosterWindow)
@@ -2712,6 +2858,11 @@ function widget:MouseWheel(up)
 	if not widget:IsAbove(x, y) then return false end
 	if overAdjust(x, y) then return true end
 	if rowLayout.hidden then return true end
+	if rowLayout.showSpectators then
+		local specs = rowLayout.spectators
+		specs.offset = math.max(0, math.min(specs.maximum or 0, specs.offset + (up and -1 or 1)))
+		return true
+	end
 	if overHorizontalBar(x, y) then
 		rowLayout.scroll.offset = math.max(0, math.min(rowLayout.scroll.maximum, rowLayout.scroll.offset + (up and -1 or 1) * 100))
 		layout(); return true
@@ -10469,10 +10620,11 @@ local function comparisonControl(x, y)
 	local left, top, rowScale, scale = comparisonBounds()
 	local column, row = (x - left) / rowScale, (top - y) / scale - window.barControlsHeight
 	if row >= 109 and row <= 131 then
-		if column >= 116 and column <= 198 then return "teams" end
-		if column >= 204 and column <= 286 then return "players" end
-		if not window.comparePlayers and column >= 292 and column <= 446 then return "view" end
+		if not window.comparePlayers and column >= 230 and column <= 446 then return "view" end
 	elseif row >= 135 and row <= 157 then
+		if column >= 8 and column <= 224 then return "teams" end
+		if column >= 230 and column <= 446 then return "players" end
+	elseif row >= 161 and row <= 183 then
 		if column >= 8 and column <= 224 then return "left" end
 		if column >= 230 and column <= 446 then return "right" end
 	end
@@ -10502,12 +10654,18 @@ local function layout()
 	selectedPair()
 	local leftKey, rightKey = selectionKeys()
 	local other = window.teamMenu == "left" and window[rightKey] or window[leftKey]
-	if window.choiceSides ~= sides or window.choiceOther ~= other then
+	if window.choiceSides ~= sides or window.choiceOther ~= other or window.choiceMenu ~= window.teamMenu then
 		window.teamChoices = {}
 		for _, side in ipairs(sides) do if side.ally ~= other then window.teamChoices[#window.teamChoices + 1] = side end end
-		window.choiceSides, window.choiceOther = sides, other
+		if window.comparePlayers then
+			table.sort(window.teamChoices, function(a, b)
+				if window.teamMenu == "right" then return a.teamID > b.teamID end
+				return a.teamID < b.teamID
+			end)
+		end
+		window.choiceSides, window.choiceOther, window.choiceMenu = sides, other, window.teamMenu
 	end
-	local adjustHeight = (194 + window.barControlsHeight) * toolbarScale
+	local adjustHeight = (220 + window.barControlsHeight) * toolbarScale
 	window.teamMenuRows = math.min(8, #window.teamChoices,
 		math.max(1, math.floor((height - adjustHeight) / (18 * toolbarScale))))
 	window.menuOffset = math.max(0, math.min(window.menuOffset or 0, #window.teamChoices - window.teamMenuRows))
@@ -10531,7 +10689,7 @@ local function layout()
 	window.multiTeamScale = math.min(toolbarScale, window.w / 454)
 	window.teamMenuLeft = window.left + (window.teamMenu == "left" and 8 or 230) * window.multiTeamScale
 	window.teamMenuRight = window.left + (window.teamMenu == "left" and 224 or 446) * window.multiTeamScale
-	window.teamMenuTop = window.controlsTop - (157 + window.barControlsHeight) * toolbarScale
+	window.teamMenuTop = window.controlsTop - (183 + window.barControlsHeight) * toolbarScale
 	local scroller = WG.FlowUI.Scroller
 	if scroller and not window.teamScroller then window.teamScroller = scroller.new(function()
 		return #window.teamChoices * 18 * window.toolbarScale, window.menuOffset * 18 * window.toolbarScale, #window.teamChoices - window.teamMenuRows
@@ -10615,23 +10773,28 @@ local function drawAdjust(label, font)
 		local function button(first, last, drop, text, selected)
 			local buttonTop = top - (drop + extra) * scale
 			if draw.Button then draw.Button(left + first * rowScale, buttonTop - 22 * scale, left + last * rowScale, buttonTop) end
-			local size = math.min(10, (last - first - (drop == 135 and 40 or 12)) * rowScale / (scale * math.max(1, font:GetTextWidth(text))))
+			local size = math.min(10, (last - first - (drop == 161 and 40 or 12)) * rowScale / (scale * math.max(1, font:GetTextWidth(text))))
 			label(selected and "\255\165\245\170" .. text or text,
 				left + (first + last) * rowScale / 2, buttonTop - 15 * scale, size, "oc")
 		end
+		gl.Texture(false)
+		gl.Color(0.7, 0.7, 0.7, 0.4)
+		gl.Rect(left + 8 * rowScale, top - (103 + extra) * scale,
+			left + 446 * rowScale, top - (102 + extra) * scale)
+		gl.Color(1, 1, 1, 1)
 		local multiTeamLabel = BAR.I18N("ui.scouter.multi_team_tool", { default = "Multi Team Tool" })
 		label(multiTeamLabel, left + 8 * rowScale, top - (124 + extra) * scale,
 			math.min(10, 100 * rowScale / (scale * math.max(1, font:GetTextWidth(multiTeamLabel)))))
-		button(116, 198, 109, BAR.I18N("ui.scouter.comparison_teams", { default = "Teams" }), not window.comparePlayers)
-		button(204, 286, 109, BAR.I18N("ui.scouter.comparison_players", { default = "Players" }), window.comparePlayers)
+		button(8, 224, 135, BAR.I18N("ui.scouter.comparison_teams", { default = "Teams" }), not window.comparePlayers)
+		button(230, 446, 135, BAR.I18N("ui.scouter.comparison_players", { default = "Players" }), window.comparePlayers)
 		if not window.comparePlayers then
-			button(292, 446, 109, allTeams() and "All teams" or "Compare")
+			button(230, 446, 109, allTeams() and "All teams" or "Compare")
 		end
-		button(8, 224, 135, BAR.I18N("ui.scouter.comparison_left", { name = leftName, default = "Left: " .. leftName }), window.teamMenu == "left")
-		button(230, 446, 135, BAR.I18N("ui.scouter.comparison_right", { name = rightName, default = "Right: " .. rightName }), window.teamMenu == "right")
+		button(8, 224, 161, BAR.I18N("ui.scouter.comparison_left", { name = leftName, default = "Left: " .. leftName }), window.teamMenu == "left")
+		button(230, 446, 161, BAR.I18N("ui.scouter.comparison_right", { name = rightName, default = "Right: " .. rightName }), window.teamMenu == "right")
 
-		drawSideColor(a, left + 14 * rowScale, top - (146 + extra) * scale, 9 * rowScale)
-		drawSideColor(b, left + 236 * rowScale, top - (146 + extra) * scale, 9 * rowScale)
+		drawSideColor(a, left + 14 * rowScale, top - (172 + extra) * scale, 9 * rowScale)
+		drawSideColor(b, left + 236 * rowScale, top - (172 + extra) * scale, 9 * rowScale)
 
 		drawText.flush()
 		shell.drawSliders(window, "teamArmy", window.controlsTop - 37 * scale, 4)
@@ -13151,7 +13314,7 @@ end
 function S.selectPlayer(playerID)
 	if not Spring.GetSpectatingState() then return false end
 	local name, _, spectator, teamID, _, _, _, _, _, _, options = Spring.GetPlayerInfo(playerID)
-	if not name or spectator then return false end
+	if not name then return false end
 	local alt, ctrl = Spring.GetModKeyState()
 	if ctrl then
 		Spring.SendCommands("toggleignore " .. ((options and options.accountid) or name))
@@ -13162,6 +13325,11 @@ function S.selectPlayer(playerID)
 			local pip = WG["pip" .. index]
 			if pip and pip.TrackPlayer and pip.TrackPlayer(playerID) then S.lastPip = index; break end
 		end
+		return true
+	end
+	if spectator then
+		S.selection, S.lastPlayer = nil, nil
+		if WG.lockcamera and WG.lockcamera.SetPlayerID then WG.lockcamera.SetPlayerID(playerID) end
 		return true
 	end
 	local now = os.clock()

@@ -15,6 +15,33 @@ folder. Record which artifact, game build, and native fallbacks were
 active when taking profiler readings. Compare the installed file hash
 against the generated download before attaching results to a release.
 
+### Local follow-up — Scouter spectator list
+
+The Scouter header has a Specs button between Erase and Hide. Click it to
+replace the roster content with connected spectators, sorted by name; click
+again to return to the roster without changing its page or scroll position.
+The list uses the same window appearance, resizing and font settings, with a
+right-side scrollbar for overflow. Vertical mode uses one list; Horizontal
+mode fills down side-by-side columns like the player roster, keeping names
+alphabetical. It refreshes when player information changes
+and on the existing five-game-second reconciliation while open. Closing Specs
+stops spectator-list sampling. The temporary view resets to the roster on reload.
+Spectator rows show OpenSkill at the right using the player roster's formatting
+and uncertainty/privacy markers. Click a name to follow that spectator's
+camera through BAR's camera-lock API; Alt-click uses picture-in-picture and
+Ctrl-click uses the normal ignore control. Spectator clicks do not change the
+viewed player team. The currently followed spectator has an underline and the
+same small camera icon as the player roster; both update immediately when the
+follow target changes or following stops. OS changes invalidate the cached list drawing.
+Automated assertions cover active-spectator filtering, list updates, ordering,
+scrolling and button round trips. In-game visual verification remains pending.
+
+In Team Armies player-comparison mode, the Left picker lists player team slots
+in ascending order and the Right picker in descending order. Both use the
+standard wheel direction: down advances down the visible list, up moves up.
+The currently selected opposite player remains excluded from each picker.
+Sorting affects the pickers only; bar calculations and Teams mode are unchanged.
+
 ### v2.0 Stable Release — December 14, 2026
 
 The single-file widget is labeled v2.0 Stable Release in the Widget Selector.

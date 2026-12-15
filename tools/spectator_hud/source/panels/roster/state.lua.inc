@@ -26,6 +26,7 @@ rowLayout.showResources, rowLayout.showValues, rowLayout.showFocus = true, true,
 rowLayout.adjustHeight = 260
 rowLayout.actionHits = {}
 rowLayout.paintDirty = true
+rowLayout.spectators = { list = {}, offset = 0, paint = {} }
 rowLayout.display, rowLayout.missingCenters = {}, {}
 rowLayout.removalOrder = { "nameMode", "resources", "flag", "skill", "rank", "ping", "focus" }
 rowLayout.nameModes = { vertical = "Full", horizontal = "Full" }
@@ -100,7 +101,7 @@ local function playerName(team)
 	return team.name
 end
 
-local function playerIdentity(name, country, rank, options, active, ping)
+local function playerSkill(options)
 	options = options or {}
 	local skill = tostring(options.skill or "")
 	local rating = tonumber(skill:match("-?%d+%.?%d*"))
@@ -111,6 +112,11 @@ local function playerIdentity(name, country, rank, options, active, ping)
 	if rating then
 		formatted = privacy .. ((inferred or (uncertainty and uncertainty <= 6.65)) and tostring(math.floor(rating + 0.5)) or "??")
 	end
+	return formatted, inferred ~= nil
+end
+
+local function playerIdentity(name, country, rank, options, active, ping)
+	local formatted, inferred = playerSkill(options)
 	local flag
 	if country and country:match("^%a%a$") then
 		country = country:upper()
@@ -297,6 +303,44 @@ local function reset()
 	roster()
 end
 
+function rowLayout.refreshSpectators()
+	if not rowLayout.showSpectators then return end
+	local list = {}
+	for _, playerID in ipairs(Spring.GetPlayerList()) do
+		local name, active, spectator, _, _, _, _, _, _, _, options = Spring.GetPlayerInfo(playerID, true)
+		if name and active and spectator then
+			name = WG.playernames and WG.playernames.getPlayername and WG.playernames.getPlayername(playerID) or name
+			local skill, inferred = playerSkill(options)
+			list[#list + 1] = { id = playerID, name = name:gsub("\255...", ""), skill = skill, inferred = inferred }
+		end
+	end
+	table.sort(list, function(a, b)
+		local first, second = a.name:lower(), b.name:lower()
+		if first == second then return a.id < b.id end
+		return first < second
+	end)
+	local previous = rowLayout.spectators.list
+	local changed = #previous ~= #list
+	for index, player in ipairs(list) do
+		if not previous[index] or previous[index].id ~= player.id or previous[index].name ~= player.name
+			or previous[index].skill ~= player.skill or previous[index].inferred ~= player.inferred then changed = true; break end
+	end
+	if changed then rowLayout.spectators.list = list end
+end
+
+function rowLayout.overSpecs(x, y)
+	local toolbarScale = rowLayout.toolbarScale
+	return y > top - 22 * toolbarScale and y <= top
+		and x >= right - 188 * toolbarScale and x <= right - 140 * toolbarScale
+end
+
+function rowLayout.toggleSpectators()
+	rowLayout.showSpectators = not rowLayout.showSpectators
+	rowLayout.refreshSpectators()
+	rowLayout.spectators.contentScrollbar = nil
+	layout()
+end
+
 function widget:Initialize()
 	reset()
 	if restored and restored.gameID == Game.gameID and type(restored.powerMilestones) == "table" then
@@ -374,11 +418,17 @@ function widget:GetFocusTime(teamID)
 end
 
 function widget:Shutdown()
+	S.deletePaintCache(rowLayout.spectators.paint)
 	if rowLayout.paintList then gl.DeleteList(rowLayout.paintList) end
 	if WG.spectatorHUD == headerAPI then WG.spectatorHUD = nil end
 end
 
+function widget:PlayerAdded()
+	rowLayout.refreshSpectators()
+end
+
 function widget:PlayerChanged()
+	rowLayout.refreshSpectators()
 	if ended then return end
 	if perspective ~= getPerspective() then reset(); sample(true) else roster() end
 end
@@ -389,6 +439,7 @@ end
 
 function widget:GameFrame(frame)
 	if not ended and frame >= nextFrame then
+		rowLayout.refreshSpectators()
 		if perspective ~= getPerspective() then reset(); sample(true) else sample(false) end
 	end
 end
