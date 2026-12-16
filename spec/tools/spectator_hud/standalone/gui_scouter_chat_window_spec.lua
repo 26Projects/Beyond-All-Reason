@@ -69,4 +69,32 @@ describe("Scouter Chat window", function()
 		assert.equals(yellow .. "spectators", text({ text = yellow .. "spectators" }))
 		assert.equals("uncolored", text({ text = "uncolored" }))
 	end)
+	it("preserves active colors across wrapped chat lines, including emoji and inline changes", function()
+		local file = assert(io.open(path, "rb"))
+		local source = file:read("*a"); file:close()
+		local yellow, red = "\255\255\255\001", "\255\255\001\001"
+		local emoji = false
+		local function width(value) return #value:gsub("\255...", ""):gsub("\8", "") end
+		local font = { GetTextWidth = function(_, value) return width(value) end }
+		local env = setmetatable({ ChatEmoji = {}, sfind = string.find, ssub = string.sub, sbyte = string.byte,
+			likelyContainsEmoji = function() return emoji end,
+			emojiTextWidth = function(value) return width(value) end,
+			colorSafeWords = function(value)
+				local words = {}; for word in value:gmatch("%S+") do words[#words + 1] = word end; return words
+			end,
+			breakLongLines = function(lines) return lines end,
+		}, { __index = _G })
+		local code = assert(source:match("(local function colorAfter.-)local function plainTextWidth"))
+			.. assert(source:match("(function ChatEmoji.WordWrapRichText.-)function ChatEmoji.DrawRichText"))
+		setfenv(assert(loadstring(code)), env)()
+		for _, hasEmoji in ipairs({ false, true }) do
+			emoji = hasEmoji
+			local lines = env.ChatEmoji.WordWrapRichText({ yellow .. "one two three four" }, 7, 1, font)
+			assert.same({ yellow .. "one two", yellow .. "three", yellow .. "four" }, lines)
+			lines = env.ChatEmoji.WordWrapRichText({ yellow .. "one " .. red .. "two three four" }, 7, 1, font)
+			assert.same({ yellow .. "one " .. red .. "two", red .. "three", red .. "four" }, lines)
+			lines = env.ChatEmoji.WordWrapRichText({ yellow .. "one \8two three" }, 7, 1, font)
+			assert.same({ yellow .. "one \8two", "three" }, lines)
+		end
+	end)
 end)

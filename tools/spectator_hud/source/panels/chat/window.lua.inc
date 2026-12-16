@@ -689,7 +689,13 @@ function ChatEmoji.WordWrapRichText(text, maxWidth, fontSize, usedFont, firstLin
 			end
 		end
 	end
-	return breakLongLines(lines, maxWidth, firstLineIndent, emojiTextWidth, fontSize, usedFont)
+	local wrapped = breakLongLines(lines, maxWidth, firstLineIndent, emojiTextWidth, fontSize, usedFont)
+	local color = ""
+	for index, line in ipairs(wrapped) do
+		wrapped[index] = color .. line
+		color = colorAfter(line, color)
+	end
+	return wrapped
 end
 
 function ChatEmoji.DrawRichText(usedFont, text, x, y, fontSize, options, outlineColor)

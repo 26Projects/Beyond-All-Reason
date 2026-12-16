@@ -42,6 +42,9 @@ standard wheel direction: down advances down the visible list, up moves up.
 The currently selected opposite player remains excluded from each picker.
 Sorting affects the pickers only; bar calculations and Teams mode are unchanged.
 
+Wrapped chat rows now retain the active text color, including spectator yellow,
+team-chat colors, inline color changes and explicit color resets.
+
 ### v2.0 Stable Release — December 14, 2026
 
 The single-file widget is labeled v2.0 Stable Release in the Widget Selector.
