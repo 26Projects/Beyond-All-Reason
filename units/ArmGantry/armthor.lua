@@ -233,6 +233,7 @@ return {
 				weaponvelocity = 400,
 				customparams = {
 					noattackrangearc = 1,
+					reaimtime = 1,
 					spark_ceg = "genericshellexplosion-splash-large-lightning",
 					spark_forkdamage = "0.25",
 					spark_maxunits = "5",

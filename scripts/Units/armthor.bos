@@ -48,6 +48,9 @@ static-var  Stunned;
 #define KT1_PRECISION <3>
 #define KT1_HAS_STUNNED
 //#define KT1_DEBUG
+#undef WRAPDELTA
+// KT1heading accumulates across turns, so normalize negative remainders before centering the angle.
+#define WRAPDELTA(ang) (((((ang + 32760) % 65520) + 65520) % 65520) - 32760)
 #include "../kinematic_turret_1.h"
 
 Create()
@@ -139,7 +142,8 @@ SetStunned(State)
 AimWeapon1(heading, pitch)
 {
 	KT1_SET_TARGET(heading,pitch, restore_delay);
-	if (KT1_CAN_FIRE) return (1);
+	if (ABSOLUTE_LESS_THAN(KT1deltaheading, <6>) &
+	    ABSOLUTE_LESS_THAN(KT1targetpitch - KT1pitch, KT1_PRECISION)) return (1);
 	return (0);
 
 }
@@ -148,7 +152,6 @@ Rock_Main_Cannon()
 {
 	turn base to z-axis <0> - (GET KSIN(KT1heading)) speed <50.005495>;
 	turn base to x-axis <0> - (GET KCOS(KT1heading)) speed <50.005495>;
-	wait-for-turn base around z-axis;
 	wait-for-turn base around x-axis;
 	turn base to z-axis <0.0> speed <20.0>;
 	turn base to x-axis <0.0> speed <20.0>;
