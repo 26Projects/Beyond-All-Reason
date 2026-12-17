@@ -262,6 +262,20 @@ return {
 			codepoint = "1f3ce",
 			texture = ":n:LuaUI/Images/emoji_wheel/racing_car.png",
 		},
+		{
+			alias = "bone",
+			text = "\240\159\166\180",
+			meaning = "Bone",
+			codepoint = "1f9b4",
+			texture = ":n:LuaUI/Images/emoji_wheel/bone.png",
+		},
+		{
+			alias = "angry",
+			text = "\240\159\152\160",
+			meaning = "Mad / Angry",
+			codepoint = "1f620",
+			texture = ":n:LuaUI/Images/emoji_wheel/angry.png",
+		},
 	},
 	bar = {
 		{

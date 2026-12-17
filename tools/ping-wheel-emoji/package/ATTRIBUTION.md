@@ -2,13 +2,13 @@
 
 ## Widget code
 
-The widget, catalog, image helper, and supporting Lua sources are licensed under **GPL-2.0-or-later**. The full GNU GPL v2 text is included in `LICENSES/GPL-2.0-or-later.txt`; the SPDX identifier permits version 2 or a later version.
+The widget, catalog, image helper, and executable Lua code are licensed under **GPL-2.0-or-later**. Traced artwork coordinates retain the source artwork licenses described below. The full GNU GPL v2 text is included in `LICENSES/GPL-2.0-or-later.txt`; the SPDX identifier permits version 2 or a later version.
 
 The command/message lists and original ring interaction derive from Errrrrrr / zxbc's Ping Wheel, maintained at [SSJGabraham/Ping-Wheel](https://github.com/SSJGabraham/Ping-Wheel). Emoji integration and configuration: 26Projects. The standalone texture helper preserves BAR's chat emoji inset of 0.01 without replacing the game's chat module.
 
 ## Emoji artwork
 
-The 37 standard emoji images are **Twemoji** artwork, copyright Twitter, Inc. and other contributors, licensed under **CC BY 4.0**. Some were obtained through BAR's Twemoji image catalog and others from Twemoji v14.0.2. Images are unmodified. Source: [twitter/twemoji](https://github.com/twitter/twemoji), [v14.0.2 PNG assets](https://github.com/twitter/twemoji/tree/v14.0.2/assets/72x72). Full terms: `LICENSES/CC-BY-4.0.txt` and [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+The 39 standard emoji images are **Twemoji** artwork, copyright Twitter, Inc. and other contributors, licensed under **CC BY 4.0**. Some were obtained through BAR's Twemoji image catalog and others from Twemoji v14.0.2. Images are unmodified. Source: [twitter/twemoji](https://github.com/twitter/twemoji), [v14.0.2 PNG assets](https://github.com/twitter/twemoji/tree/v14.0.2/assets/72x72). Full terms: `LICENSES/CC-BY-4.0.txt` and [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 All files below are in `LuaUI/Images/emoji_wheel/`:
 
@@ -49,6 +49,8 @@ All files below are in `LuaUI/Images/emoji_wheel/`:
 - `pensive.png`: Twemoji `1f614.png`.
 - `gorilla.png`: Twemoji `1f98d.png`.
 - `racing_car.png`: Twemoji `1f3ce.png` (racing car, with the emoji presentation selector in its map label).
+- `bone.png`: Twemoji `1f9b4.png`.
+- `angry.png`: Twemoji `1f620.png`, copied from BAR's Twemoji catalog.
 
 ## BAR award artwork
 
@@ -76,6 +78,10 @@ The following unmodified DDS portraits are copied from BAR's `unitpics/` directo
 | `bar_grunt.dds` | `unitpics/corak.dds` | Mr Bob | awaiting license in the source manifest |
 
 CC-BY-SA-4.0 terms are included in `LICENSES/CC-BY-SA-4.0.txt`. BAR-specific artwork remains for use within BAR and BAR-derived projects. The Grunt's source license status is preserved here rather than relabeled as CC or GPL.
+
+## Traced drawing artwork
+
+`LuaUI/Include/emoji_wheel_traces.lua` contains simplified outlines and highlight contours derived from the nine BAR images listed above, with manually corrected unit silhouettes where automatic segmentation loses detail. These coordinate drawings retain their respective source artwork licenses and credits; they are not all relicensed under the widget's code license. The contour-generation program itself is GPL-2.0-or-later. Preview strokes are shown in gold for contrast; in-game strokes use normal player/team map-drawing colors.
 
 ## Ring texture
 

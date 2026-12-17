@@ -16,6 +16,7 @@ local entries = {}
 local pages = {}
 local entriesByText = {}
 local mapEmojis = {}
+local pendingDrawing
 local maxMapEmojis = 256
 local page, pageSize = 1, 8
 local active, defaultHold = false, false
@@ -26,7 +27,7 @@ local elapsed, nextPing = 0, 0
 local emoji
 local pi, sin, cos = math.pi, math.sin, math.cos
 local floor, min, max = math.floor, math.min, math.max
-local settings = { size = 36, shrink = 1, minimum = 8 }
+local settings = { size = 36, shrink = 1, minimum = 8, drawings = true }
 local settingsOpen, draggingSlider = false, nil
 local settingRows = {
 	{ key = "size", label = "Marker size", min = 16, max = 96, step = 1, default = 36, unit = " px" },
@@ -44,7 +45,7 @@ local function setSetting(row, value)
 end
 
 function widget:GetConfigData()
-	return { size = settings.size, shrink = settings.shrink, minimum = settings.minimum }
+	return { size = settings.size, shrink = settings.shrink, minimum = settings.minimum, drawings = settings.drawings }
 end
 
 function widget:SetConfigData(data)
@@ -53,6 +54,9 @@ function widget:SetConfigData(data)
 	end
 	for _, row in ipairs(settingRows) do
 		setSetting(row, data[row.key])
+	end
+	if type(data.drawings) == "boolean" then
+		settings.drawings = data.drawings
 	end
 end
 
@@ -80,8 +84,14 @@ function widget:TextCommand(command)
 		return
 	end
 	if key == "reset" then
+		settings.drawings = true
 		for _, row in ipairs(settingRows) do
 			settings[row.key] = row.default
+		end
+	elseif key == "drawings" and (value == "on" or value == "off") then
+		settings.drawings = value == "on"
+		if not settings.drawings then
+			pendingDrawing = nil
 		end
 	else
 		for _, row in ipairs(settingRows) do
@@ -89,7 +99,7 @@ function widget:TextCommand(command)
 				return true
 			end
 		end
-		Spring.Echo("[Emoji Map Wheel] /emojiwheel | size 16-96 | shrink 0-2 | minimum 4-24 | reset")
+		Spring.Echo("[Emoji Map Wheel] /emojiwheel | size 16-96 | shrink 0-2 | minimum 4-24 | drawings on/off | reset")
 	end
 	return true
 end
@@ -200,6 +210,7 @@ function widget:Initialize()
 	end
 	emoji = VFS.Include(path)
 	local catalog = VFS.Include("LuaUI/Include/emoji_wheel_catalog.lua")
+	local traces = VFS.Include("LuaUI/Include/emoji_wheel_traces.lua")
 	local pings = VFS.Include("LuaUI/Include/emoji_wheel_pings.lua")
 	pages = {
 		{ title = "Commands", entries = {} },
@@ -219,6 +230,7 @@ function widget:Initialize()
 				text = item.text,
 				meaning = item.meaning,
 				caption = item.caption,
+				strokes = traces[item.alias],
 				markerText = item.caption and (item.text .. " " .. item.caption) or item.text,
 				crop = item.crop,
 				texture = item.texture or ":n:LuaUI/Images/emoji_wheel/" .. item.alias .. ".png",
@@ -242,6 +254,7 @@ end
 function widget:Shutdown()
 	close()
 	mapEmojis = {}
+	pendingDrawing = nil
 	armed, armedKey = false, nil
 	settingsOpen, draggingSlider = false, nil
 	widgetHandler.actionHandler:RemoveAction(self, "emoji_wheel")
@@ -278,6 +291,9 @@ function widget:MapDrawCmd(playerID, cmdType, x, y, z, label)
 			return
 		end
 		local eraseRadius = type(label) == "number" and label or 100
+		if pendingDrawing and (pendingDrawing.x - x) ^ 2 + (pendingDrawing.z - z) ^ 2 <= eraseRadius ^ 2 then
+			pendingDrawing = nil
+		end
 		for i = #mapEmojis, 1, -1 do
 			local mark = mapEmojis[i]
 			if (mark.x - x) ^ 2 + (mark.z - z) ^ 2 <= eraseRadius ^ 2 then
@@ -312,6 +328,50 @@ end
 
 function widget:ClearMapMarks()
 	mapEmojis = {}
+	pendingDrawing = nil
+end
+
+local function queueDrawing(entry, position)
+	local vectors = Spring.GetCameraVectors()
+	local right = vectors.right
+	local length = math.sqrt(right[1] ^ 2 + right[3] ^ 2)
+	local rx, rz = 1, 0
+	if length > 0.001 then
+		rx, rz = right[1] / length, right[3] / length
+	end
+	-- Stay within the native eraser's 100-unit radius around the point marker.
+	local size = max(48, min(140, settings.size * 2))
+	local segments = {}
+	local function project(x, y)
+		local worldX = max(0, min(Game.mapSizeX, position[1] + size * (x * rx + y * rz)))
+		local worldZ = max(0, min(Game.mapSizeZ, position[3] + size * (x * rz - y * rx)))
+		return { worldX, Spring.GetGroundHeight(worldX, worldZ), worldZ }
+	end
+	for _, stroke in ipairs(entry.strokes) do
+		local a, b = project(stroke[1], stroke[2]), project(stroke[3], stroke[4])
+		if (a[1] - b[1]) ^ 2 + (a[3] - b[3]) ^ 2 >= 1 then
+			segments[#segments + 1] = { a[1], a[2], a[3], b[1], b[2], b[3] }
+		end
+	end
+	pendingDrawing = { segments = segments, cursor = 1, credit = 0, x = position[1], z = position[3] }
+	return #segments / 30
+end
+
+local function flushDrawing(dt)
+	if not pendingDrawing then
+		return
+	end
+	local drawing = pendingDrawing
+	drawing.credit = min(4, drawing.credit + max(0, dt) * 30)
+	while drawing.credit >= 1 and drawing.cursor <= #drawing.segments do
+		local line = drawing.segments[drawing.cursor]
+		Spring.MarkerAddLine(line[1], line[2], line[3], line[4], line[5], line[6], false)
+		drawing.cursor = drawing.cursor + 1
+		drawing.credit = drawing.credit - 1
+	end
+	if drawing.cursor > #drawing.segments then
+		pendingDrawing = nil
+	end
 end
 
 function widget:KeyPress(key, mods, isRepeat)
@@ -372,6 +432,7 @@ end
 
 function widget:Update(dt)
 	elapsed = elapsed + dt -- Real time: cooldown also expires while the game is paused.
+	flushDrawing(dt)
 	local now = Spring.GetGameFrame() / 30
 	local lifetime = mapEmojiLifetime()
 	for i = #mapEmojis, 1, -1 do
@@ -407,7 +468,13 @@ function widget:MousePress(mx, my, button)
 			settingsOpen, draggingSlider = false, nil
 		elseif my > top - 38 and mx > right - 45 then
 			settingsOpen = false
+		elseif my > top - 38 and mx > right - 190 then
+			settings.drawings = not settings.drawings
+			if not settings.drawings then
+				pendingDrawing = nil
+			end
 		elseif my < bottom + 40 and mx < left + 120 then
+			settings.drawings = true
 			for _, row in ipairs(settingRows) do
 				settings[row.key] = row.default
 			end
@@ -458,7 +525,13 @@ function widget:MouseRelease(mx, my, button)
 		return
 	end
 	local entry = selection(mx, my)
-	if entry and target and not blocked() and elapsed >= nextPing then
+	if
+		entry
+		and target
+		and not blocked()
+		and elapsed >= nextPing
+		and not (entry.strokes and settings.drawings and pendingDrawing)
+	then
 		local text = entry.markerText or entry.text
 		if entry.ping then
 			local color = entry.color or { Spring.GetTeamColor(Spring.GetMyTeamID()) }
@@ -471,7 +544,11 @@ function widget:MouseRelease(mx, my, button)
 				.. text
 		end
 		Spring.MarkerAddPoint(target[1], target[2], target[3], text, false)
-		nextPing = elapsed + 0.8
+		local drawingDuration = 0
+		if entry.strokes and settings.drawings then
+			drawingDuration = queueDrawing(entry, target)
+		end
+		nextPing = elapsed + max(0.8, drawingDuration)
 	end
 	close()
 end
@@ -561,6 +638,7 @@ local function drawSettings()
 	gl.Color(1, 1, 1, 1)
 	gl.Text("Emoji map settings", left + 16, top - 26, 18, "o")
 	gl.Text("X", right - 25, top - 26, 18, "oc")
+	gl.Text(settings.drawings and "Drawings: On" or "Drawings: Off", right - 60, top - 25, 12, "or")
 	for i, row in ipairs(settingRows) do
 		local y = top - 76 - (i - 1) * 55
 		local x1, x2 = left + 180, right - 28
@@ -682,7 +760,7 @@ function widget:DrawScreen()
 		radius * 0.085,
 		"oc"
 	)
-	local hint = elapsed < nextPing and "Cooldown" or "Release to ping"
+	local hint = pendingDrawing and "Drawing..." or (elapsed < nextPing and "Cooldown" or "Release to ping")
 	gl.Text(
 		pages[page].title .. "  " .. page .. "/" .. pageCount() .. "  |  " .. hint,
 		centerX,

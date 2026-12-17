@@ -2,12 +2,13 @@
 local mouse, marks, actions, drawn, hidden, typing, rayKind, rayPos, hotkeys, alt, held, missing
 local realEmoji
 local textures, quads, frame, playerTeams, ignoredPlayers, spectator, projection
-local camera, commandsSent
+local camera, commandsSent, mapLines, cameraRight
 local function noop() end
 local function reset()
 	mouse, marks, actions, drawn = { 500, 400, false, false, false, false }, {}, {}, {}
 	hidden, typing, missing = false, false, false
-	textures, quads, frame, commandsSent = {}, {}, 0, {}
+	textures, quads, frame, commandsSent, mapLines = {}, {}, 0, {}, {}
+	cameraRight = { 1, 0, 0 }
 	playerTeams, ignoredPlayers, spectator = { [1] = 1, [2] = 1, [3] = 2, [4] = false }, {}, false
 	projection = { 500, 300, 0.5 }
 	camera = { 100, 1820, 200 }
@@ -83,6 +84,15 @@ local function reset()
 		WorldToScreenCoords = function()
 			return unpack(projection)
 		end,
+		GetCameraVectors = function()
+			return { right = cameraRight }
+		end,
+		GetGroundHeight = function()
+			return 3
+		end,
+		MarkerAddLine = function(...)
+			mapLines[#mapLines + 1] = { ... }
+		end,
 		GetCameraPosition = function()
 			return unpack(camera)
 		end,
@@ -102,7 +112,11 @@ local function reset()
 			return not missing
 		end,
 		Include = function(path)
-			if path == "LuaUI/Include/emoji_wheel_catalog.lua" or path == "LuaUI/Include/emoji_wheel_pings.lua" then
+			if
+				path == "LuaUI/Include/emoji_wheel_catalog.lua"
+				or path == "LuaUI/Include/emoji_wheel_pings.lua"
+				or path == "LuaUI/Include/emoji_wheel_traces.lua"
+			then
 				return dofile("package/" .. path)
 			end
 			return realEmoji
@@ -125,6 +139,11 @@ local function reset()
 	realEmoji = dofile("package/LuaUI/Include/emoji_wheel_images.lua")
 	dofile("package/LuaUI/Widgets/gui_emoji_wheel.lua")
 	widget:Initialize()
+end
+local function advance(seconds)
+	for i = 1, math.ceil(seconds * 30) do
+		widget:Update(1 / 30)
+	end
 end
 local function openAt(page)
 	assert(widget:KeyPress(101, { alt = true }, false))
@@ -190,8 +209,9 @@ test("curated catalog exactly matches all 36 requested emojis, with BAR art appe
 		"pensive",
 		"gorilla",
 	}
-	assert(#catalog.emojis == 37 and #catalog.bar == 9)
+	assert(#catalog.emojis == 39 and #catalog.bar == 9)
 	assert(catalog.emojis[37].alias == "racing_car")
+	assert(catalog.emojis[38].alias == "bone" and catalog.emojis[39].alias == "angry")
 	assert(catalog.bar[9].alias == "bar_grunt")
 	local seen = {}
 	for i, alias in ipairs(expected) do
@@ -203,7 +223,7 @@ test("curated catalog exactly matches all 36 requested emojis, with BAR art appe
 	end
 	assert(catalog.bar[1].alias == "golden_cow" and catalog.bar[4].alias == "golden_commander")
 end)
-test("all eight eight-slot pages draw and send 16 original pings plus 46 images in order", function()
+test("all eight eight-slot pages draw and send 16 original pings plus 48 images in order", function()
 	local pings = dofile("package/LuaUI/Include/emoji_wheel_pings.lua")
 	local catalog = dofile("package/LuaUI/Include/emoji_wheel_catalog.lua")
 	local expected = {}
@@ -224,10 +244,10 @@ test("all eight eight-slot pages draw and send 16 original pings plus 46 images 
 			clickSlot(slot)
 			local index = (p - 1) * 8 + slot
 			assert(plain(marks[index][4]) == expected[index], "incorrect page or slot " .. index)
-			widget:Update(0.81)
+			advance(3)
 		end
 	end
-	assert(#marks == 62)
+	assert(#marks == 64)
 end)
 test("original command and message labels are preserved", function()
 	local pings = dofile("package/LuaUI/Include/emoji_wheel_pings.lua")
@@ -262,7 +282,7 @@ test("mouse 4 and 5 open original wheels and Alt preserves build spacing", funct
 	assert(widget:MousePress(500, 400, 4))
 	widget:MouseRelease(500, 510, 4)
 	assert(plain(marks[1][4]):find("Attack"))
-	widget:Update(0.81)
+	advance(3)
 	assert(widget:MousePress(500, 400, 5))
 	widget:MouseRelease(500, 510, 5)
 	assert(plain(marks[2][4]) == "D-gun!")
@@ -282,13 +302,13 @@ test("scroll and Tab wrap between original wheels and the final BAR page", funct
 	openAt(1)
 	widget:MouseWheel(true)
 	clickSlot(1)
-	assert(marks[1][4] == "Golden Commander")
-	widget:Update(0.81)
+	assert(marks[1][4] == "Golden Fusion")
+	advance(3)
 	openAt(8)
 	widget:KeyPress(9, {}, false)
 	clickSlot(1)
 	assert(plain(marks[2][4]):find("Attack"))
-	widget:Update(0.81)
+	advance(3)
 	openAt(3)
 	widget:KeyPress(9, { shift = true }, false)
 	clickSlot(1)
@@ -323,7 +343,7 @@ test("cooldown expires in real time while the game is paused", function()
 	openAt(3)
 	clickSlot(1)
 	assert(#marks == 1)
-	widget:Update(0.81)
+	advance(3)
 	openAt(3)
 	clickSlot(1)
 	assert(#marks == 2)
@@ -372,7 +392,7 @@ test("custom bindings replace defaults and unregister cleanly", function()
 	widget:Shutdown()
 	assert(actions.emoji_wheel == nil and actions.ping_wheel_on == nil)
 end)
-test("all 46 artwork assets exist as valid PNG or DDS files", function()
+test("all 48 artwork assets exist as valid PNG or DDS files", function()
 	local catalog = dofile("package/LuaUI/Include/emoji_wheel_catalog.lua")
 	for _, group in ipairs({ catalog.emojis, catalog.bar }) do
 		for _, item in ipairs(group) do
@@ -432,16 +452,24 @@ test("racing car precedes custom BAR artwork and unit portraits follow awards", 
 	widget:DrawScreen()
 	assert(#quads == 8)
 	assert(textures[5] == ":n:LuaUI/Images/emoji_wheel/racing_car.png")
-	assert(textures[6] == ":n:LuaUI/Images/emoji_wheel/golden_cow.png")
-	local cow = quads[6]
+	assert(textures[8] == ":n:LuaUI/Images/emoji_wheel/golden_cow.png")
+	local cow = quads[8]
 	assert(cow[5] == 45 / 325 and cow[6] == 261 / 325 and cow[7] == 295 / 325 and cow[8] == 50 / 325)
 	widget:KeyRelease(101)
 	textures, quads = {}, {}
 	openAt(8)
 	widget:DrawScreen()
-	assert(#quads == 6)
-	local expected =
-		{ "golden_commander.png", "bar_solar.dds", "bar_wind.dds", "bar_afus.dds", "bar_blitz.dds", "bar_grunt.dds" }
+	assert(#quads == 8)
+	local expected = {
+		"golden_fusion.png",
+		"golden_bull.png",
+		"golden_commander.png",
+		"bar_solar.dds",
+		"bar_wind.dds",
+		"bar_afus.dds",
+		"bar_blitz.dds",
+		"bar_grunt.dds",
+	}
 	for i, file in ipairs(expected) do
 		assert(textures[i] == ":n:LuaUI/Images/emoji_wheel/" .. file)
 	end
@@ -457,14 +485,14 @@ test("additional non-Unicode BAR icons can be appended without changing emoji pa
 		return data
 	end
 	widget:Initialize()
-	openAt(8)
-	clickSlot(7)
+	openAt(9)
+	clickSlot(1)
 	assert(marks[1][4] == "BAR Future")
-	widget:Update(0.81)
-	openAt(8)
-	clickSlot(8)
+	advance(3)
+	openAt(9)
+	clickSlot(2)
 	assert(#marks == 1, "empty slots must not send")
-	widget:Update(0.81)
+	advance(3)
 	openAt(3)
 	clickSlot(1)
 	assert(marks[2][4] == "\240\159\146\128")
@@ -590,6 +618,94 @@ test("Ptaq's Ferrari caption appears in the wheel, transmitted marker and map ar
 	assert(drawn[1] == "Ptaq's Ferrari", "map image must have its caption")
 	widget:ClearMapMarks()
 	assert(widget:MapDrawCmd(2, "point", 100, 20, 200, "\240\159\143\142\239\184\143"))
+end)
+
+test("all nine BAR icons have bounded finite traced outlines", function()
+	local traces = dofile("package/LuaUI/Include/emoji_wheel_traces.lua")
+	local catalog = dofile("package/LuaUI/Include/emoji_wheel_catalog.lua")
+	for _, item in ipairs(catalog.bar) do
+		local strokes = assert(traces[item.alias])
+		assert(#strokes >= 8 and #strokes <= 72)
+		for _, stroke in ipairs(strokes) do
+			assert(#stroke == 4)
+			for _, value in ipairs(stroke) do
+				assert(value == value and math.abs(value) <= 0.5)
+			end
+		end
+	end
+end)
+test("custom icons transmit native map lines at a limited rate, independent of recipient widgets", function()
+	openAt(7)
+	clickSlot(8)
+	assert(marks[1][4] == "Golden Cow")
+	widget:Update(1)
+	assert(#mapLines > 0 and #mapLines <= 4)
+	advance(3)
+	assert(#mapLines >= 8 and #mapLines <= 72)
+	for _, line in ipairs(mapLines) do
+		assert(line[7] == false, "strokes must be shared rather than local-only")
+		assert(line[2] == 3 and line[5] == 3)
+		for _, offset in ipairs({ 1, 4 }) do
+			assert(line[offset] >= 0 and line[offset] <= Game.mapSizeX)
+			assert(line[offset + 2] >= 0 and line[offset + 2] <= Game.mapSizeZ)
+			assert(
+				(line[offset] - 100) ^ 2 + (line[offset + 2] - 200) ^ 2 <= 100 ^ 2,
+				"one erase must cover the entire icon"
+			)
+		end
+	end
+end)
+test("native drawing projection follows camera heading and stays inside map bounds", function()
+	cameraRight = { 0, 0, 1 }
+	rayPos = { 1, 0, 1 }
+	widget:TextCommand("emojiwheel size 96")
+	openAt(8)
+	clickSlot(8)
+	advance(3)
+	assert(#mapLines >= 8)
+	for _, line in ipairs(mapLines) do
+		for _, offset in ipairs({ 1, 4 }) do
+			assert(line[offset] >= 0 and line[offset + 2] >= 0)
+		end
+	end
+end)
+test("clearing or erasing interrupts queued drawings, and received labels never duplicate them", function()
+	openAt(7)
+	clickSlot(8)
+	widget:ClearMapMarks()
+	advance(3)
+	assert(#mapLines == 0)
+	openAt(7)
+	clickSlot(8)
+	widget:MapDrawCmd(1, "erase", 100, 0, 200, 100)
+	advance(3)
+	assert(#mapLines == 0)
+	assert(widget:MapDrawCmd(2, "point", 100, 0, 200, "Golden Cow"))
+	advance(3)
+	assert(#mapLines == 0)
+end)
+test("shared drawing toggle persists, works from settings, and leaves ordinary emojis unchanged", function()
+	widget:TextCommand("emojiwheel drawings off")
+	assert(widget:GetConfigData().drawings == false)
+	openAt(7)
+	clickSlot(8)
+	advance(3)
+	assert(#mapLines == 0)
+	widget:SetConfigData({ drawings = true })
+	assert(widget:GetConfigData().drawings)
+	widget:TextCommand("emojiwheel")
+	widget:MousePress(620, 580, 1)
+	widget:MouseRelease(620, 580, 1)
+	assert(not widget:GetConfigData().drawings)
+	widget:KeyPress(27, {}, false)
+	widget:SetConfigData({ drawings = true })
+	openAt(7)
+	clickSlot(6)
+	advance(3)
+	assert(marks[2][4] == "\240\159\166\180" and #mapLines == 0)
+	openAt(7)
+	clickSlot(7)
+	assert(marks[3][4] == "\240\159\152\160")
 end)
 
 print(passed .. " ping and emoji wheel tests passed")
