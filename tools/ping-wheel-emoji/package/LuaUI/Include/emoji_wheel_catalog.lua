@@ -257,7 +257,8 @@ return {
 		{
 			alias = "racing_car",
 			text = "\240\159\143\142\239\184\143",
-			meaning = "Ferrari / Full speed",
+			caption = "Ptaq's Ferrari",
+			meaning = "Ptaq's Ferrari",
 			codepoint = "1f3ce",
 			texture = ":n:LuaUI/Images/emoji_wheel/racing_car.png",
 		},

@@ -214,7 +214,7 @@ test("all eight eight-slot pages draw and send 16 original pings plus 46 images 
 	end
 	for _, list in ipairs({ catalog.emojis, catalog.bar }) do
 		for _, item in ipairs(list) do
-			expected[#expected + 1] = item.text
+			expected[#expected + 1] = item.caption and (item.text .. " " .. item.caption) or item.text
 		end
 	end
 	for p = 1, 8 do
@@ -569,6 +569,27 @@ test("racing car and all five BAR units create matching image map markers", func
 	assert(#quads == 6)
 	assert(textures[1] == ":n:LuaUI/Images/emoji_wheel/racing_car.png")
 	assert(textures[6] == ":n:LuaUI/Images/emoji_wheel/bar_grunt.dds")
+end)
+
+test("Ptaq's Ferrari caption appears in the wheel, transmitted marker and map artwork", function()
+	openAt(7)
+	mouse[1], mouse[2] = 500, 290
+	widget:DrawScreen()
+	local found = false
+	for _, text in ipairs(drawn) do
+		if text == "Ptaq's Ferrari" then
+			found = true
+		end
+	end
+	assert(found, "wheel must show the requested caption")
+	clickSlot(5)
+	assert(marks[1][4] == "\240\159\143\142\239\184\143 Ptaq's Ferrari")
+	drawn, quads = {}, {}
+	widget:DrawScreen()
+	assert(#quads == 1)
+	assert(drawn[1] == "Ptaq's Ferrari", "map image must have its caption")
+	widget:ClearMapMarks()
+	assert(widget:MapDrawCmd(2, "point", 100, 20, 200, "\240\159\143\142\239\184\143"))
 end)
 
 print(passed .. " ping and emoji wheel tests passed")

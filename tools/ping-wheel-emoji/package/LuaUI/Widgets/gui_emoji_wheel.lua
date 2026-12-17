@@ -218,11 +218,14 @@ function widget:Initialize()
 				alias = item.alias,
 				text = item.text,
 				meaning = item.meaning,
+				caption = item.caption,
+				markerText = item.caption and (item.text .. " " .. item.caption) or item.text,
 				crop = item.crop,
 				texture = item.texture or ":n:LuaUI/Images/emoji_wheel/" .. item.alias .. ".png",
 			}
 			entries[#entries + 1] = entry
 			entriesByText[entry.text] = entry
+			entriesByText[entry.markerText] = entry
 			local slot = (#entries - 1) % pageSize + 1
 			if slot == 1 then
 				pages[#pages + 1] = { title = "Emojis", entries = {} }
@@ -456,7 +459,7 @@ function widget:MouseRelease(mx, my, button)
 	end
 	local entry = selection(mx, my)
 	if entry and target and not blocked() and elapsed >= nextPing then
-		local text = entry.text
+		local text = entry.markerText or entry.text
 		if entry.ping then
 			local color = entry.color or { Spring.GetTeamColor(Spring.GetMyTeamID()) }
 			text = "\255"
@@ -534,6 +537,11 @@ local function drawMapEmojis()
 			local distance = math.sqrt((mark.x - cameraX) ^ 2 + (mark.y - cameraY) ^ 2 + (mark.z - cameraZ) ^ 2)
 			local size = markerSize(height, distance)
 			drawEmoji(mark.entry, x, y, size, inset, true)
+			if mark.entry.caption then
+				local fontSize = max(8, min(12, size * 0.35))
+				gl.Texture(false)
+				gl.Text(mark.entry.caption, x, y - fontSize - 2, fontSize, "oc")
+			end
 		end
 	end
 	gl.Texture(false)
@@ -667,7 +675,8 @@ function widget:DrawScreen()
 	gl.Texture(false)
 	gl.Color(1, 1, 1, 1)
 	gl.Text(
-		page <= 2 and pages[page].title or (selected and selected.alias:gsub("_", " ") or "Cancel"),
+		page <= 2 and pages[page].title
+			or (selected and (selected.caption or selected.alias:gsub("_", " ")) or "Cancel"),
 		centerX,
 		centerY - 5,
 		radius * 0.085,
