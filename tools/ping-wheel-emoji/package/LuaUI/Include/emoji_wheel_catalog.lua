@@ -254,6 +254,13 @@ return {
 			codepoint = "1f98d",
 			texture = ":n:LuaUI/Images/emoji_wheel/gorilla.png",
 		},
+		{
+			alias = "racing_car",
+			text = "\240\159\143\142\239\184\143",
+			meaning = "Ferrari / Full speed",
+			codepoint = "1f3ce",
+			texture = ":n:LuaUI/Images/emoji_wheel/racing_car.png",
+		},
 	},
 	bar = {
 		{
@@ -280,5 +287,10 @@ return {
 			texture = ":n:LuaUI/Images/emoji_wheel/golden_commander.png",
 			crop = { 59 / 325, 18 / 325, 245 / 325, 301 / 325 },
 		},
+		{ alias = "bar_solar", text = "BAR Solar Panel", texture = ":n:LuaUI/Images/emoji_wheel/bar_solar.dds" },
+		{ alias = "bar_wind", text = "BAR Wind Turbine", texture = ":n:LuaUI/Images/emoji_wheel/bar_wind.dds" },
+		{ alias = "bar_afus", text = "BAR AFUS", texture = ":n:LuaUI/Images/emoji_wheel/bar_afus.dds" },
+		{ alias = "bar_blitz", text = "BAR Blitz", texture = ":n:LuaUI/Images/emoji_wheel/bar_blitz.dds" },
+		{ alias = "bar_grunt", text = "BAR Grunt", texture = ":n:LuaUI/Images/emoji_wheel/bar_grunt.dds" },
 	},
 }

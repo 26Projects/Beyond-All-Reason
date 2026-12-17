@@ -190,7 +190,9 @@ test("curated catalog exactly matches all 36 requested emojis, with BAR art appe
 		"pensive",
 		"gorilla",
 	}
-	assert(#catalog.emojis == 36 and #catalog.bar == 4)
+	assert(#catalog.emojis == 37 and #catalog.bar == 9)
+	assert(catalog.emojis[37].alias == "racing_car")
+	assert(catalog.bar[9].alias == "bar_grunt")
 	local seen = {}
 	for i, alias in ipairs(expected) do
 		local item = catalog.emojis[i]
@@ -201,7 +203,7 @@ test("curated catalog exactly matches all 36 requested emojis, with BAR art appe
 	end
 	assert(catalog.bar[1].alias == "golden_cow" and catalog.bar[4].alias == "golden_commander")
 end)
-test("all seven eight-slot pages draw and send 16 original pings plus 40 images in order", function()
+test("all eight eight-slot pages draw and send 16 original pings plus 46 images in order", function()
 	local pings = dofile("package/LuaUI/Include/emoji_wheel_pings.lua")
 	local catalog = dofile("package/LuaUI/Include/emoji_wheel_catalog.lua")
 	local expected = {}
@@ -215,8 +217,8 @@ test("all seven eight-slot pages draw and send 16 original pings plus 40 images 
 			expected[#expected + 1] = item.text
 		end
 	end
-	for p = 1, 7 do
-		for slot = 1, 8 do
+	for p = 1, 8 do
+		for slot = 1, math.min(8, #expected - (p - 1) * 8) do
 			openAt(p)
 			widget:DrawScreen()
 			clickSlot(slot)
@@ -225,7 +227,7 @@ test("all seven eight-slot pages draw and send 16 original pings plus 40 images 
 			widget:Update(0.81)
 		end
 	end
-	assert(#marks == 56)
+	assert(#marks == 62)
 end)
 test("original command and message labels are preserved", function()
 	local pings = dofile("package/LuaUI/Include/emoji_wheel_pings.lua")
@@ -279,10 +281,10 @@ end)
 test("scroll and Tab wrap between original wheels and the final BAR page", function()
 	openAt(1)
 	widget:MouseWheel(true)
-	clickSlot(8)
+	clickSlot(1)
 	assert(marks[1][4] == "Golden Commander")
 	widget:Update(0.81)
-	openAt(7)
+	openAt(8)
 	widget:KeyPress(9, {}, false)
 	clickSlot(1)
 	assert(plain(marks[2][4]):find("Attack"))
@@ -370,7 +372,7 @@ test("custom bindings replace defaults and unregister cleanly", function()
 	widget:Shutdown()
 	assert(actions.emoji_wheel == nil and actions.ping_wheel_on == nil)
 end)
-test("all 40 curated artwork assets exist as real PNGs", function()
+test("all 46 artwork assets exist as valid PNG or DDS files", function()
 	local catalog = dofile("package/LuaUI/Include/emoji_wheel_catalog.lua")
 	for _, group in ipairs({ catalog.emojis, catalog.bar }) do
 		for _, item in ipairs(group) do
@@ -379,7 +381,10 @@ test("all 40 curated artwork assets exist as real PNGs", function()
 			local file = assert(io.open(path, "rb"))
 			local signature = file:read(8)
 			file:close()
-			assert(signature == "\137PNG\13\10\26\10", item.alias .. " is not a PNG")
+			assert(
+				signature == "\137PNG\13\10\26\10" or signature:sub(1, 4) == "DDS ",
+				item.alias .. " is not a PNG or DDS"
+			)
 		end
 	end
 end)
@@ -422,16 +427,24 @@ test("gold awards match emoji size, aspect ratio and zoom settings", function()
 	camera[2] = 20020
 	check(12)
 end)
-test("last page ends with four correctly cropped BAR award textures", function()
+test("racing car precedes custom BAR artwork and unit portraits follow awards", function()
 	openAt(7)
 	widget:DrawScreen()
 	assert(#quads == 8)
-	assert(
-		textures[5] == ":n:LuaUI/Images/emoji_wheel/golden_cow.png"
-			and textures[8] == ":n:LuaUI/Images/emoji_wheel/golden_commander.png"
-	)
-	local cow = quads[5]
+	assert(textures[5] == ":n:LuaUI/Images/emoji_wheel/racing_car.png")
+	assert(textures[6] == ":n:LuaUI/Images/emoji_wheel/golden_cow.png")
+	local cow = quads[6]
 	assert(cow[5] == 45 / 325 and cow[6] == 261 / 325 and cow[7] == 295 / 325 and cow[8] == 50 / 325)
+	widget:KeyRelease(101)
+	textures, quads = {}, {}
+	openAt(8)
+	widget:DrawScreen()
+	assert(#quads == 6)
+	local expected =
+		{ "golden_commander.png", "bar_solar.dds", "bar_wind.dds", "bar_afus.dds", "bar_blitz.dds", "bar_grunt.dds" }
+	for i, file in ipairs(expected) do
+		assert(textures[i] == ":n:LuaUI/Images/emoji_wheel/" .. file)
+	end
 end)
 test("additional non-Unicode BAR icons can be appended without changing emoji pages", function()
 	local include = VFS.Include
@@ -445,11 +458,11 @@ test("additional non-Unicode BAR icons can be appended without changing emoji pa
 	end
 	widget:Initialize()
 	openAt(8)
-	clickSlot(1)
+	clickSlot(7)
 	assert(marks[1][4] == "BAR Future")
 	widget:Update(0.81)
 	openAt(8)
-	clickSlot(2)
+	clickSlot(8)
 	assert(#marks == 1, "empty slots must not send")
 	widget:Update(0.81)
 	openAt(3)
@@ -545,4 +558,17 @@ test("missing packaged image helper removes the widget cleanly", function()
 	widget:Initialize()
 	assert(widget.removed)
 end)
+
+test("racing car and all five BAR units create matching image map markers", function()
+	local labels =
+		{ "\240\159\143\142\239\184\143", "BAR Solar Panel", "BAR Wind Turbine", "BAR AFUS", "BAR Blitz", "BAR Grunt" }
+	for _, label in ipairs(labels) do
+		assert(widget:MapDrawCmd(2, "point", 100, 20, 200, label))
+	end
+	widget:DrawScreen()
+	assert(#quads == 6)
+	assert(textures[1] == ":n:LuaUI/Images/emoji_wheel/racing_car.png")
+	assert(textures[6] == ":n:LuaUI/Images/emoji_wheel/bar_grunt.dds")
+end)
+
 print(passed .. " ping and emoji wheel tests passed")

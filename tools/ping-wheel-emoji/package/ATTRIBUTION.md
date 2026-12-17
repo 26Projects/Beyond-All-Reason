@@ -8,7 +8,7 @@ The command/message lists and original ring interaction derive from Errrrrrr / z
 
 ## Emoji artwork
 
-The 36 standard emoji images are **Twemoji** artwork, copyright Twitter, Inc. and other contributors, licensed under **CC BY 4.0**. Some were obtained through BAR's Twemoji image catalog and others from Twemoji v14.0.2. Images are unmodified. Source: [twitter/twemoji](https://github.com/twitter/twemoji), [v14.0.2 PNG assets](https://github.com/twitter/twemoji/tree/v14.0.2/assets/72x72). Full terms: `LICENSES/CC-BY-4.0.txt` and [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+The 37 standard emoji images are **Twemoji** artwork, copyright Twitter, Inc. and other contributors, licensed under **CC BY 4.0**. Some were obtained through BAR's Twemoji image catalog and others from Twemoji v14.0.2. Images are unmodified. Source: [twitter/twemoji](https://github.com/twitter/twemoji), [v14.0.2 PNG assets](https://github.com/twitter/twemoji/tree/v14.0.2/assets/72x72). Full terms: `LICENSES/CC-BY-4.0.txt` and [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 All files below are in `LuaUI/Images/emoji_wheel/`:
 
@@ -48,6 +48,7 @@ All files below are in `LuaUI/Images/emoji_wheel/`:
 - `popcorn.png`: Twemoji `1f37f.png`.
 - `pensive.png`: Twemoji `1f614.png`.
 - `gorilla.png`: Twemoji `1f98d.png`.
+- `racing_car.png`: Twemoji `1f3ce.png` (racing car, with the emoji presentation selector in its map label).
 
 ## BAR award artwork
 
@@ -61,6 +62,20 @@ These four images are **icexuick's** original BAR award artwork. BAR's `luarules
 | `golden_commander.png` | `LuaRules/Images/comwreath.png` |
 
 BAR source: [Beyond-All-Reason](https://github.com/beyond-all-reason/Beyond-All-Reason), [asset license manifest](https://github.com/beyond-all-reason/Beyond-All-Reason/blob/master/luarules/images/LICENSE_MANIFEST.md).
+
+## BAR unit portraits
+
+The following unmodified DDS portraits are copied from BAR's `unitpics/` directory. Author and license metadata match its `LICENSE_MANIFEST.md`:
+
+| Packaged file | Source | Contributor | Recorded license |
+| --- | --- | --- | --- |
+| `bar_solar.dds` | `unitpics/armsolar.dds` | Cremuss | CC-BY-SA-4.0 |
+| `bar_wind.dds` | `unitpics/armwin.dds` | Cremuss | CC-BY-SA-4.0 |
+| `bar_afus.dds` | `unitpics/armafus.dds` | Cremuss | CC-BY-SA-4.0 |
+| `bar_blitz.dds` | `unitpics/armflash.dds` | Beherith | LicenseRef-BAR-CLA-1.0 |
+| `bar_grunt.dds` | `unitpics/corak.dds` | Mr Bob | awaiting license in the source manifest |
+
+CC-BY-SA-4.0 terms are included in `LICENSES/CC-BY-SA-4.0.txt`. BAR-specific artwork remains for use within BAR and BAR-derived projects. The Grunt's source license status is preserved here rather than relabeled as CC or GPL.
 
 ## Ring texture
 

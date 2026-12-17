@@ -29,7 +29,10 @@ Copy the complete `LuaUI` folder, not just the widget file. All required emoji, 
 | 4 | 🔥 💯 👀 🙏 🤫 🤯 😎 😏 |
 | 5 | 😳 🤣 🤨 🤔 😐 😬 😵 💩 |
 | 6 | 🫣 😈 🤪 👁 😅 👊 🐐 🗑 |
-| 7 | 🤝 🍿 😔 🦍, Golden Cow, Golden Fusion, Golden Bull, Golden Commander |
+| 7 | 🤝 🍿 😔 🦍 🏎️, Golden Cow, Golden Fusion, Golden Bull |
+| 8 | Golden Commander, Solar Panel, Wind Turbine, AFUS, Blitz, Grunt; two empty cancel slots |
+
+The racing car is the closest standard emoji to a Ferrari. BAR unit icons use the actual Armada Solar, Wind, AFUS, and Blitz portraits, plus the Cortex Grunt portrait. Custom BAR icons remain at the end of the list.
 
 ## Settings
 

@@ -1,8 +1,8 @@
 # Ping-Wheel + Emoji
 
-A shareable BAR widget with the original command and message wheels, followed by 36 curated emojis and four BAR award icons. Seven pages, eight slots per page. Full-color map artwork has saved size and zoom settings.
+A shareable BAR widget with the original command and message wheels, followed by 37 emojis and nine BAR award/unit icons. Eight pages, eight slots per page. Full-color map artwork has saved size and zoom settings.
 
-See [installation and controls](package/README.md). All 40 image options and the ping-ring texture are bundled in the package; it does not override BAR's chat module or rely on its image catalog.
+See [installation and controls](package/README.md). All 46 image options and the ping-ring texture are bundled in the package; it does not override BAR's chat module or rely on its image catalog.
 
 ## Build and verify
 
