@@ -2,6 +2,8 @@
 
 ## Install
 
+For the **single-file edition**, copy only `gui_emoji_wheel.lua` from the repository's `single-file/` directory into `data/LuaUI/Widgets/`. It embeds all code and images, then writes a verified texture cache under `LuaUI/Config/PingWheelEmoji/` on first load. Replace the previous widget file rather than keeping a second copy. The steps below are for the alternative ZIP edition.
+
 1. Close BAR, or return to the lobby.
 2. Extract this ZIP into your **BAR data directory**, merging its `LuaUI` folder with the existing one. For a typical Windows install this is `Beyond-All-Reason/data/`.
 3. Confirm the widget is at `data/LuaUI/Widgets/gui_emoji_wheel.lua`, with its Include and Images folders beside Widgets.

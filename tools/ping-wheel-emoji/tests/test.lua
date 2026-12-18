@@ -3,6 +3,69 @@ local mouse, marks, actions, drawn, hidden, typing, rayKind, rayPos, hotkeys, al
 local realEmoji
 local textures, quads, frame, playerTeams, ignoredPlayers, spectator, projection
 local camera, commandsSent, mapLines, cameraRight
+local singleFilePath = arg and arg[1]
+local cacheFiles, cacheWrites, decompressions = {}, 0, 0
+local denyCacheWrites, brokenDecompressor = false, false
+local compressedAssets, assetHashes, allowedCacheNames = {}, {}, {}
+local cachePath
+if singleFilePath then
+	local manifest = dofile("dist/standalone-fixtures/manifest.lua")
+	local cacheFile = assert(io.open("dist/standalone-fixtures/cache-path.txt", "rb"))
+	cachePath = cacheFile:read("*a")
+	cacheFile:close()
+	for _, item in ipairs(manifest) do
+		local packed = assert(io.open("dist/standalone-fixtures/" .. item.name .. ".zlib", "rb"))
+		local compressed = packed:read("*a")
+		packed:close()
+		local file = assert(io.open("package/LuaUI/Images/emoji_wheel/" .. item.name, "rb"))
+		local data = file:read("*a")
+		file:close()
+		compressedAssets[compressed], assetHashes[data], allowedCacheNames[item.name] = data, item.sha512, true
+	end
+end
+
+local function loadSingleFile()
+	local isolatedIo = {
+		open = function(path, mode)
+			assert(
+				path:sub(1, #cachePath) == cachePath,
+				"Single-file widget attempted access outside its permitted cache"
+			)
+			assert(allowedCacheNames[path:sub(#cachePath + 1)], "Unexpected cached filename")
+			if mode == "rb" then
+				local data = cacheFiles[path]
+				if not data then
+					return nil
+				end
+				return {
+					read = function()
+						return data
+					end,
+					close = function()
+						return true
+					end,
+				}
+			end
+			assert(mode == "wb")
+			if denyCacheWrites then
+				return nil, "simulated read-only cache"
+			end
+			return {
+				write = function(self, data)
+					cacheWrites = cacheWrites + 1
+					cacheFiles[path] = data
+					return self
+				end,
+				close = function()
+					return true
+				end,
+			}
+		end,
+	}
+	local chunk = assert(loadfile(singleFilePath))
+	setfenv(chunk, setmetatable({ io = isolatedIo }, { __index = _G }))
+	chunk()
+end
 local function noop() end
 local function reset()
 	mouse, marks, actions, drawn = { 500, 400, false, false, false, false }, {}, {}, {}
@@ -23,6 +86,9 @@ local function reset()
 		Color = noop,
 		Texture = function(path)
 			if path then
+				if singleFilePath and path:sub(1, #cachePath + 3) == ":n:" .. cachePath then
+					path = ":n:LuaUI/Images/emoji_wheel/" .. path:sub(#cachePath + 4)
+				end
 				textures[#textures + 1] = path
 			end
 		end,
@@ -122,6 +188,23 @@ local function reset()
 			return realEmoji
 		end,
 	}
+	if singleFilePath then
+		VFS.ZlibDecompress = function(data)
+			if brokenDecompressor then
+				error("simulated corrupt compressed asset")
+			end
+			decompressions = decompressions + 1
+			return assert(compressedAssets[data], "Base64 decoder produced an unexpected zlib stream")
+		end
+		VFS.CalculateHash = function(data, kind)
+			assert(kind == 1)
+			return assetHashes[data] or "corrupt"
+		end
+		Spring.CreateDir = function(path)
+			assert(path == cachePath)
+			return true
+		end
+	end
 	widgetHandler = {
 		RemoveWidget = function()
 			widget.removed = true
@@ -137,7 +220,11 @@ local function reset()
 	}
 	-- Use the standalone helper shipped in the package.
 	realEmoji = dofile("package/LuaUI/Include/emoji_wheel_images.lua")
-	dofile("package/LuaUI/Widgets/gui_emoji_wheel.lua")
+	if singleFilePath then
+		loadSingleFile()
+	else
+		dofile("package/LuaUI/Widgets/gui_emoji_wheel.lua")
+	end
 	widget:Initialize()
 end
 local function advance(seconds)
@@ -163,6 +250,13 @@ local function plain(text)
 end
 local passed = 0
 local function test(name, fn)
+	if
+		singleFilePath
+		and (name:find("additional non%-Unicode BAR icons") or name:find("missing packaged image helper", 1, true))
+	then
+		print("SKIP " .. name .. " (multi-file source-only behavior)")
+		return
+	end
 	reset()
 	fn()
 	passed = passed + 1
@@ -708,4 +802,46 @@ test("shared drawing toggle persists, works from settings, and leaves ordinary e
 	assert(marks[3][4] == "\240\159\152\160")
 end)
 
+if singleFilePath then
+	test("single-file release contains every image byte and does not rewrite a valid cache", function()
+		local count = 0
+		for path, data in pairs(cacheFiles) do
+			count = count + 1
+			assert(path:sub(1, #cachePath) == cachePath and assetHashes[data])
+		end
+		assert(count == 49)
+		local oldWrites, oldDecompressions = cacheWrites, decompressions
+		widget:Shutdown()
+		widget:Initialize()
+		assert(cacheWrites == oldWrites and decompressions == oldDecompressions)
+	end)
+	test("single-file release repairs a same-length corrupted cached image", function()
+		local path, data = next(cacheFiles)
+		cacheFiles[path] = string.char((data:byte(1) + 1) % 256) .. data:sub(2)
+		local oldWrites = cacheWrites
+		widget:Shutdown()
+		widget:Initialize()
+		assert(cacheWrites == oldWrites + 1 and cacheFiles[path] == data)
+	end)
+	test("single-file cache and decompression failures remove the widget cleanly", function()
+		widget:Shutdown()
+		cacheFiles = {}
+		denyCacheWrites = true
+		widget:Initialize()
+		assert(widget.removed)
+		denyCacheWrites = false
+		widget.removed = false
+		brokenDecompressor = true
+		widget:Initialize()
+		assert(widget.removed)
+		brokenDecompressor = false
+	end)
+	test("single-file delivery includes licenses and has no external Lua includes", function()
+		local file = assert(io.open(singleFilePath, "rb"))
+		local text = file:read("*a")
+		file:close()
+		assert(text:find("CC%-BY%-SA%-4%.0") and text:find("GNU GENERAL PUBLIC LICENSE", 1, true))
+		assert(text:find("icexuick", 1, true) and not text:find("VFS.Include(", 1, true))
+	end)
+end
 print(passed .. " ping and emoji wheel tests passed")

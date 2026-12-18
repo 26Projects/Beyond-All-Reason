@@ -53,3 +53,5 @@ $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvar
 Write-Output "Verified $($expected.Count) packaged files."
 Write-Output $archive
 Write-Output "SHA256: $hash"
+
+& (Join-Path $PSScriptRoot 'build-single-file.ps1')
